@@ -17,6 +17,9 @@ import de.sryoshi.hcapp.core.InstanceUrl
 import de.sryoshi.hcapp.core.InvalidInstanceUrl
 import de.sryoshi.hcapp.core.ItemInput
 import de.sryoshi.hcapp.core.WeightEntry
+import de.sryoshi.hcapp.core.Task
+import de.sryoshi.hcapp.core.TaskPage
+import de.sryoshi.hcapp.core.TaskPatch
 import de.sryoshi.hcapp.core.DownloadItem
 import de.sryoshi.hcapp.core.DownloadPage
 import de.sryoshi.hcapp.core.AppNotification
@@ -116,6 +119,8 @@ sealed interface Screen {
     data class RecipeOffers(val instance: Instance, val me: Me) : Screen
     data class Notifications(val instance: Instance, val me: Me) : Screen
     data class Downloads(val instance: Instance, val me: Me) : Screen
+    /** Aufgaben; die Ansicht (`mine`, `assigned`, `archive`) und die Filter hält der ViewModel. */
+    data class Tasks(val instance: Instance, val me: Me) : Screen
     data class DownloadDetail(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
     /** [source] ist `tracker` oder `plan`. */
     data class HealthTraffic(val instance: Instance, val me: Me, val week: String, val source: String) : Screen
@@ -241,6 +246,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var downloadFortschritt by mutableStateOf<Long?>(null)
         private set
 
+    var taskSeite by mutableStateOf<TaskPage?>(null)
+        private set
+    /** Ansicht der Aufgaben: `mine`, `assigned` oder `archive`; dazu Suche und Filter (bleiben beim Wechsel erhalten). */
+    var taskAnsicht by mutableStateOf("mine")
+        private set
+    var taskQuery by mutableStateOf("")
+        private set
+    var taskFaellig by mutableStateOf("")
+        private set
+    var taskPrio by mutableStateOf("")
+        private set
+
     var oweMe by mutableStateOf<OweMeOverview?>(null)
         private set
     var konto by mutableStateOf<OweMeAccountDetail?>(null)
@@ -278,6 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.RecipeOffers -> Screen.Recipes(s.instance, s.me)
                 is Screen.Notifications -> Screen.Home(s.instance, s.me)
                 is Screen.Downloads -> Screen.Home(s.instance, s.me)
+                is Screen.Tasks -> Screen.Home(s.instance, s.me)
                 is Screen.DownloadDetail -> Screen.Downloads(s.instance, s.me)
                 is Screen.OweMeUebersicht -> Screen.Home(s.instance, s.me)
                 is Screen.OweMeKonto -> Screen.OweMeUebersicht(s.instance, s.me)
@@ -1201,6 +1219,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rezeptFoods = emptyList()
         rezeptFoodZeile = null
     }
+
+    // ── Aufgaben ────────────────────────────────────────────────────────
+
+    fun loadTasks(s: Screen.Tasks) = run(s.instance) {
+        taskSeite = client(s.instance).tasks(taskAnsicht, taskQuery, taskFaellig, taskPrio)
+    }
+
+    /** Ansicht, Suche oder Filter ändern und neu laden; ein Wert, der nicht übergeben wird, bleibt. */
+    fun filterTasks(s: Screen.Tasks, ansicht: String = taskAnsicht, q: String = taskQuery, faellig: String = taskFaellig, prio: String = taskPrio) {
+        if (ansicht != taskAnsicht) taskSeite = null
+        taskAnsicht = ansicht
+        taskQuery = q.trim()
+        // Das Archiv kennt nur die Suche; die anderen Filter gelten dort nicht.
+        taskFaellig = if (ansicht == "archive") "" else faellig
+        taskPrio = if (ansicht == "archive") "" else prio
+        loadTasks(s)
+    }
+
+    fun saveTask(s: Screen.Tasks, key: String?, patch: TaskPatch) = run(s.instance) {
+        val api = client(s.instance)
+        if (key == null) api.createTask(patch) else api.updateTask(key, patch)
+        taskSeite = api.tasks(taskAnsicht, taskQuery, taskFaellig, taskPrio)
+    }
+
+    fun deleteTask(s: Screen.Tasks, key: String) = run(s.instance) {
+        val api = client(s.instance)
+        api.deleteTask(key)
+        taskSeite = api.tasks(taskAnsicht, taskQuery, taskFaellig, taskPrio)
+    }
+
+    /** Hakt ab oder öffnet wieder (je nach Zustand); bei einer Wiederholung meldet die App die Folgeaufgabe. */
+    fun toggleTask(s: Screen.Tasks, t: Task) = run(s.instance) {
+        val api = client(s.instance)
+        if (t.done) {
+            api.reopenTask(t.key)
+        } else {
+            val r = api.completeTask(t.key)
+            r.next?.dueDate?.let { info = "Nächste Aufgabe: ${de.sryoshi.hcapp.core.Datum.anzeige(it)}" }
+        }
+        taskSeite = api.tasks(taskAnsicht, taskQuery, taskFaellig, taskPrio)
+    }
+
+    /** Mögliche Zuständige für eine Aufgabe: die Benutzer, mit denen sich auch teilen lässt. */
+    fun loadAssignees(instance: Instance) = run(instance) { teilBenutzer = client(instance).shareUsers().results }
 
     fun clearFoods() {
         foodJob?.cancel()

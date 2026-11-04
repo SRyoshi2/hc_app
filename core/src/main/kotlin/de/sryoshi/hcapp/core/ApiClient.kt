@@ -547,6 +547,34 @@ class ApiClient(
             }
         }
 
+    // ── Aufgaben (Vorschlag docs/API_AUFGABEN.md) ───────────────────────
+
+    /**
+     * Aufgaben einer Ansicht: [view] `mine` (Standard), `assigned` oder `archive`. Filter [due] (`overdue`, `today`, `week`, `none`)
+     * und [priority] (`low`, `normal`, `high`) gelten zugleich; [q] sucht in Titel und Notiz.
+     */
+    suspend fun tasks(
+        view: String = "mine", q: String = "", due: String = "", priority: String = "", limit: Int = 200, offset: Int = 0,
+    ): TaskPage = get("tasks/", *buildList {
+        add("view" to view); add("limit" to limit.toString()); add("offset" to offset.toString())
+        if (q.isNotBlank()) add("q" to q.trim())
+        if (due.isNotBlank()) add("due" to due)
+        if (priority.isNotBlank()) add("priority" to priority)
+    }.toTypedArray())
+
+    suspend fun task(key: String): Task = get("tasks/$key/")
+
+    suspend fun createTask(patch: TaskPatch): Task = post("tasks/", patch.alsJson())
+
+    suspend fun updateTask(key: String, patch: TaskPatch): Task = send("PATCH", "tasks/$key/", patch.alsJson())
+
+    suspend fun deleteTask(key: String) = ohneAntwort("DELETE", "tasks/$key/")
+
+    /** Abhaken (idempotent). Bei einer Wiederholung kommt die Folgeaufgabe in [TaskCompletion.next] mit. */
+    suspend fun completeTask(key: String): TaskCompletion = post("tasks/$key/complete/", null)
+
+    suspend fun reopenTask(key: String): Task = post("tasks/$key/reopen/", null)
+
     private fun rezeptAbfrage(q: String, categories: List<String>, limit: Int, offset: Int): Array<Pair<String, String>> =
         buildList {
             add("limit" to limit.toString())

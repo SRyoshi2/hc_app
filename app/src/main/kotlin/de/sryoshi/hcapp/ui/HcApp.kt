@@ -7,6 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -126,6 +130,7 @@ fun HcApp(vm: AppViewModel) {
         is Screen.Notifications -> "Meldungen"
         is Screen.Downloads -> "Download Center"
         is Screen.DownloadDetail -> s.title
+        is Screen.Tasks -> "Aufgaben"
     }
     val welt = s.welt()
     val (kopfFarbe, kopfText) = Hc.farben.kopf(welt)
@@ -198,23 +203,27 @@ fun HcApp(vm: AppViewModel) {
                 is Screen.Notifications -> NotificationsScreen(vm, s)
                 is Screen.Downloads -> DownloadsScreen(vm, s)
                 is Screen.DownloadDetail -> DownloadDetailScreen(vm, s)
+                is Screen.Tasks -> TasksScreen(vm, s)
             }
             if (vm.busy) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(8.dp))
         }
     }
 }
 
-/** Karte wie im Web: Kartenfläche, 1 px Linie, abgerundet. */
+/** Karte wie im neuen Design: Kartenfläche, 26 dp rund, weicher Schatten statt Rand (im Dunkeln eine feine Linie); [rand] setzt z. B. die Koralle bei Überfälligem. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HcKarte(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun HcKarte(
+    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, rand: BorderStroke? = null, content: @Composable ColumnScope.() -> Unit,
+) {
     val farben = CardDefaults.cardColors(containerColor = Hc.farben.card)
-    val rand = BorderStroke(1.dp, Hc.farben.line)
-    val form = RoundedCornerShape(14.dp)
+    val umrandung = rand ?: if (Hc.farben.dunkel) BorderStroke(1.dp, Hc.farben.line) else null
+    val form = RoundedCornerShape(26.dp)
+    val schatten = CardDefaults.cardElevation(defaultElevation = 2.dp)
     if (onClick != null) {
-        Card(onClick = onClick, modifier = modifier, shape = form, colors = farben, border = rand, content = content)
+        Card(onClick = onClick, modifier = modifier, shape = form, colors = farben, elevation = schatten, border = umrandung, content = content)
     } else {
-        Card(modifier = modifier, shape = form, colors = farben, border = rand, content = content)
+        Card(modifier = modifier, shape = form, colors = farben, elevation = schatten, border = umrandung, content = content)
     }
 }
 
@@ -344,54 +353,64 @@ private fun LoginScreen(vm: AppViewModel, s: Screen.Login) {
     }
 }
 
-/** Eine App im App-Center: Name je Betriebsmodus, Symbol und ob die App schon umgesetzt ist. */
+/** Eine App im App-Center: Name je Betriebsmodus, Bereich, Symbol und ob die App schon umgesetzt ist. */
 private class AppEintrag(
     val schluessel: String,
     val titel: String,
     val titelOffice: String,
+    val bereich: String,
     @DrawableRes val symbol: Int,
     val umgesetzt: Boolean,
     val oeffnen: ((Screen.Home) -> Screen)? = null,
 )
 
+/** Die Bereiche des App-Centers in der Reihenfolge des Webs (nur die, in denen die App Apps hat). */
+private val BEREICHE = listOf("Alltag & Organisation", "Küche & Einkauf", "Gesundheit", "Finanzen & Verträge", "Produktivität")
+
 private val APPS = listOf(
-    AppEintrag(AppKey.SHOPPING, "Einkaufsliste", "Einkaufsliste", R.drawable.app_einkaufsliste, true) { Screen.Lists(it.instance, it.me) },
-    AppEintrag(AppKey.RECIPES, "Rezeptverwaltung", "Rezeptverwaltung", R.drawable.app_rezepte, true) { Screen.Recipes(it.instance, it.me) },
-    AppEintrag(AppKey.OWEME, "OweMe", "OweMe", R.drawable.app_oweme, true) { Screen.OweMeUebersicht(it.instance, it.me) },
-    AppEintrag(AppKey.HEALTH, "Health", "Health", R.drawable.app_health, true) { Screen.Health(it.instance, it.me) },
-    AppEintrag(AppKey.DOWNLOADS, "Download Center", "Download Center", R.drawable.app_downloads, true) { Screen.Downloads(it.instance, it.me) },
+    AppEintrag(AppKey.TASKS, "Aufgaben", "Aufgaben", "Alltag & Organisation", R.drawable.app_aufgaben, true) { Screen.Tasks(it.instance, it.me) },
+    AppEintrag(AppKey.SHOPPING, "Einkaufsliste", "Einkaufsliste", "Küche & Einkauf", R.drawable.app_einkaufsliste, true) { Screen.Lists(it.instance, it.me) },
+    AppEintrag(AppKey.RECIPES, "Rezeptverwaltung", "Rezeptverwaltung", "Küche & Einkauf", R.drawable.app_rezepte, true) { Screen.Recipes(it.instance, it.me) },
+    AppEintrag(AppKey.HEALTH, "Health", "Health", "Gesundheit", R.drawable.app_health, true) { Screen.Health(it.instance, it.me) },
+    AppEintrag(AppKey.OWEME, "OweMe", "OweMe", "Finanzen & Verträge", R.drawable.app_oweme, true) { Screen.OweMeUebersicht(it.instance, it.me) },
+    AppEintrag(AppKey.DOWNLOADS, "Download Center", "Download Center", "Produktivität", R.drawable.app_downloads, true) { Screen.Downloads(it.instance, it.me) },
 )
 
 /**
- * Startseite wie das „App-Center“ im Web: Kopf mit Untertitel und Suche, Trennlinie „Standard-Apps“ mit
- * Zähler, darunter Kacheln (Symbol in einer Karte, Name darunter), alphabetisch wie dort.
- * Gezeigt werden nur Apps, die die Instanz für dieses Konto freigibt.
+ * Startseite wie das „App-Center“ im neuen Design: Kopfband mit Suche, Chips mit Zähler je Bereich, darunter die Bereiche
+ * mit ihren Kacheln. Gezeigt werden nur Apps, die die Instanz für dieses Konto freigibt.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeScreen(vm: AppViewModel, s: Screen.Home) {
     LaunchedEffect(s) { vm.loadUnread(s.instance) }
     var suche by rememberSaveable { mutableStateOf("") }
+    var bereich by rememberSaveable { mutableStateOf("") }
     val office = s.instance.mode == "office"
     val sichtbar = APPS
         .filter { s.me.appAktiv(it.schluessel) }
         .map { it to (if (office) it.titelOffice else it.titel) }
-        .sortedBy { it.second.lowercase() }
-    val treffer = sichtbar.filter { suche.isBlank() || it.second.lowercase().contains(suche.trim().lowercase()) }
+    val nachSuche = sichtbar.filter { suche.isBlank() || it.second.lowercase().contains(suche.trim().lowercase()) }
+    val bereiche = BEREICHE.filter { b -> nachSuche.any { it.first.bereich == b } }
+    val gewaehlt = bereich.takeIf { it in bereiche } ?: ""
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 88.dp),
+        columns = GridCells.Adaptive(minSize = 96.dp),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Hc.farben.hero).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Column {
-                    Text("App-Center", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("App-Center", style = MaterialTheme.typography.headlineMedium, color = Hc.farben.ink)
                     Text(
-                        "Alle Anwendungen deiner ${s.instance.name}-Installation",
-                        style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
+                        "Alle Anwendungen deiner ${s.instance.anzeigename}-Installation",
+                        style = MaterialTheme.typography.bodyMedium, color = Hc.farben.muted,
                     )
                 }
                 OutlinedTextField(
@@ -404,10 +423,23 @@ private fun HomeScreen(vm: AppViewModel, s: Screen.Home) {
                 ErrorText(vm)
             }
         }
-        if (treffer.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { AbschnittKopf("Standard-Apps", treffer.size) }
-            items(treffer, key = { it.first.schluessel }) { (app, name) ->
-                AppKachel(name, app.symbol, app.umgesetzt) { app.oeffnen?.let { vm.show(it(s)) } }
+        if (bereiche.size > 1) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(gewaehlt.isEmpty(), { bereich = "" }, label = { Text("Alle (${nachSuche.size})") })
+                    bereiche.forEach { b ->
+                        FilterChip(gewaehlt == b, { bereich = if (gewaehlt == b) "" else b }, label = { Text("$b (${nachSuche.count { it.first.bereich == b }})") })
+                    }
+                }
+            }
+        }
+        if (nachSuche.isNotEmpty()) {
+            bereiche.filter { gewaehlt.isEmpty() || it == gewaehlt }.forEach { b ->
+                val apps = nachSuche.filter { it.first.bereich == b }.sortedBy { it.second.lowercase() }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "bereich-$b") { AbschnittKopf(b, apps.size) }
+                items(apps, key = { it.first.schluessel }) { (app, name) ->
+                    AppKachel(name, app.symbol, app.umgesetzt) { app.oeffnen?.let { vm.show(it(s)) } }
+                }
             }
         } else {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -421,44 +453,36 @@ private fun HomeScreen(vm: AppViewModel, s: Screen.Home) {
     }
 }
 
-/** Trennlinie mit Bezeichnung und Zähler-Chip (`.app-section`). */
+/** Bereichsüberschrift mit Zähler-Pille und Trennlinie. */
 @Composable
 private fun AbschnittKopf(titel: String, anzahl: Int) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            titel.uppercase(), color = Hc.farben.muted, fontSize = 11.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp,
-        )
-        Text(
-            anzahl.toString(), color = Hc.farben.muted, fontSize = 11.sp,
-            modifier = Modifier.padding(start = 10.dp)
-                .background(Hc.farben.card2, RoundedCornerShape(10.dp))
-                .border(1.dp, Hc.farben.line, RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp),
-        )
+        Text(titel.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hc.farben.muted, letterSpacing = 0.9.sp)
+        Pille(anzahl.toString(), Hc.farben.card2, Hc.farben.muted, Modifier.padding(start = 10.dp))
         Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Hc.farben.line))
     }
 }
 
-/** Kachel wie `.app-tile`: 74 dp große Karte mit 40 dp Symbol, Name darunter. Nicht umgesetzte Apps sind abgeblendet. */
+/** Kachel wie `.app-tile`: runde Karte mit Symbol, Name darunter. Nicht umgesetzte Apps sind abgeblendet. */
 @Composable
 private fun AppKachel(name: String, @DrawableRes symbol: Int, umgesetzt: Boolean, onClick: () -> Unit) {
-    val form = RoundedCornerShape(20.dp)
+    val form = RoundedCornerShape(26.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = umgesetzt, onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clip(form).clickable(enabled = umgesetzt, onClick = onClick),
     ) {
         Box(
-            Modifier.size(74.dp).shadow(4.dp, form).background(Hc.farben.card, form).border(1.dp, Hc.farben.line, form),
+            Modifier.size(80.dp).shadow(3.dp, form).background(Hc.farben.card, form)
+                .then(if (Hc.farben.dunkel) Modifier.border(1.dp, Hc.farben.line, form) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Image(
                 painterResource(symbol), contentDescription = name,
-                modifier = Modifier.size(40.dp).alpha(if (umgesetzt) 1f else 0.45f),
+                modifier = Modifier.size(46.dp).alpha(if (umgesetzt) 1f else 0.45f),
             )
         }
         Text(
-            name, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 2,
+            name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2,
             color = if (umgesetzt) Hc.farben.ink else Hc.farben.muted,
             modifier = Modifier.padding(top = 8.dp),
         )

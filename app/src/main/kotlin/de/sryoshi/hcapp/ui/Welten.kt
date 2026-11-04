@@ -12,5 +12,6 @@ fun Screen.welt(): Welt = when (this) {
     is Screen.HealthChecks, is Screen.HealthCheckDetail, is Screen.HealthVaccinations, is Screen.HealthLabs, is Screen.HealthLabTrend,
     is Screen.HealthTraining, is Screen.HealthTrainingTemplates, is Screen.HealthTrainingGoals, is Screen.HealthTraffic -> Welt.HEALTH
     is Screen.Downloads, is Screen.DownloadDetail -> Welt.DOWNLOADS
+    is Screen.Tasks -> Welt.AUFGABEN
     else -> Welt.HOMECENTER
 }
