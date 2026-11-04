@@ -18,6 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import de.sryoshi.hcapp.core.Portionsrechner
+import de.sryoshi.hcapp.core.RechenZutat
+import de.sryoshi.hcapp.core.Zutatenrechner
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -89,6 +96,8 @@ fun RecipeEditScreen(vm: AppViewModel, s: Screen.RecipeEdit) {
     var neueKategorie by remember { mutableStateOf(false) }
     var vorschlag by remember { mutableStateOf(false) }
     var schaetzFragen by remember { mutableStateOf(false) }
+    var rechnen by remember { mutableStateOf(false) }
+    if (rechnen) RechenDialog(e, onCancel = { rechnen = false })
     if (vorschlag) {
         RezeptVorschlagDialog(
             onOk = { zutaten, portionen, wunsch -> vorschlag = false; vm.generateRecipe(s, zutaten, portionen, wunsch) },
@@ -208,7 +217,7 @@ fun RecipeEditScreen(vm: AppViewModel, s: Screen.RecipeEdit) {
 
             // Zutaten
             item { Text("Zutaten", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
-            itemsIndexed(e.zutaten) { i, z -> ZutatZeile(e.zutaten, i, z) }
+            itemsIndexed(e.zutaten) { i, z -> ZutatZeile(vm, s, e.zutaten, i, z) }
             item {
                 OutlinedButton(
                     onClick = {
@@ -230,6 +239,10 @@ fun RecipeEditScreen(vm: AppViewModel, s: Screen.RecipeEdit) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nährwerte pro Portion (optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    OutlinedButton(
+                        onClick = { rechnen = true }, enabled = e.zutaten.any { it.name.isNotBlank() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Aus Zutaten berechnen") }
                     OutlinedButton(
                         onClick = { schaetzFragen = true }, enabled = !vm.busy && e.zutaten.any { it.name.isNotBlank() },
                         modifier = Modifier.fillMaxWidth(),
@@ -260,6 +273,65 @@ fun RecipeEditScreen(vm: AppViewModel, s: Screen.RecipeEdit) {
     }
 }
 
+/** Vorschau der Rechnung aus den Zutaten; erst „Übernehmen“ füllt die Nährwertfelder (wie im Web). */
+@Composable
+private fun RechenDialog(e: RezeptEntwurf, onCancel: () -> Unit) {
+    val portionen = e.portionen.trim().toIntOrNull() ?: 1
+    val antwort = remember {
+        Zutatenrechner.rechnen(
+            e.zutaten.map {
+                RechenZutat(
+                    name = it.name, menge = Portionsrechner.zahl(it.menge), einheit = it.einheit,
+                    kcal100 = Portionsrechner.zahl(it.kcal100), eiweiss100 = Portionsrechner.zahl(it.eiweiss100),
+                    fett100 = Portionsrechner.zahl(it.fett100), kh100 = Portionsrechner.zahl(it.kh100), gramm = Portionsrechner.zahl(it.gProEinheit),
+                )
+            },
+            portionen,
+        )
+    }
+    fun zahl(x: Double) = zahlDe(Portionsrechner.text(x))
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Aus Zutaten berechnen") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (antwort) {
+                    is Zutatenrechner.Antwort.Keine -> {
+                        Text("Keine Zutat lässt sich rechnen: Es brauchen Werte je 100 g und eine Menge (bei Stück, EL u. Ä. zusätzlich das Gewicht je Einheit).")
+                        if (antwort.offen.isNotEmpty()) Text("Offen: ${antwort.offen.joinToString(", ")}.", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    is Zutatenrechner.Antwort.Wert -> {
+                        val r = antwort.ergebnis
+                        Text(
+                            "${zahl(r.kcal)} kcal" +
+                                (r.eiweiss?.let { " · ${zahl(it)} g Eiweiß · ${zahl(r.fett ?: 0.0)} g Fett" } ?: "") +
+                                (r.kohlenhydrate?.let { " · ${zahl(it)} g Kohlenhydrate" } ?: "") +
+                                " je Portion (${r.portionen} ${if (r.portionen == 1) "Portion" else "Portionen"}), aus ${r.gerechnet} Zutat${if (r.gerechnet == 1) "" else "en"}.",
+                        )
+                        if (r.eiweissFettFehlt || r.kohlenhydrateFehlen) {
+                            Text("Wo bei einer Zutat Werte fehlen, bleibt das Feld leer.", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (r.offen.isNotEmpty()) Text("Nicht gerechnet: ${r.offen.joinToString(", ")}.", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (antwort is Zutatenrechner.Antwort.Wert) {
+                TextButton(onClick = {
+                    val r = antwort.ergebnis
+                    e.kcal = Portionsrechner.text(r.kcal)
+                    e.eiweiss = r.eiweiss?.let { Portionsrechner.text(it) }.orEmpty()
+                    e.fett = r.fett?.let { Portionsrechner.text(it) }.orEmpty()
+                    e.kohlenhydrate = r.kohlenhydrate?.let { Portionsrechner.text(it) }.orEmpty()
+                    onCancel()
+                }) { Text("Übernehmen") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text(if (antwort is Zutatenrechner.Antwort.Wert) "Abbrechen" else "Schließen") } },
+    )
+}
+
 @Composable
 private fun Zahlenfeld(wert: String, onChange: (String) -> Unit, label: String, modifier: Modifier) {
     OutlinedTextField(
@@ -269,7 +341,7 @@ private fun Zahlenfeld(wert: String, onChange: (String) -> Unit, label: String, 
 }
 
 @Composable
-private fun ZutatZeile(liste: SnapshotStateList<ZutatEntwurf>, i: Int, z: ZutatEntwurf) {
+private fun ZutatZeile(vm: AppViewModel, s: Screen.RecipeEdit, liste: SnapshotStateList<ZutatEntwurf>, i: Int, z: ZutatEntwurf) {
     HcKarte(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,6 +361,67 @@ private fun ZutatZeile(liste: SnapshotStateList<ZutatEntwurf>, i: Int, z: ZutatE
             OutlinedTextField(
                 z.abschnitt, { z.abschnitt = it }, label = { Text("Abschnitt (optional, z. B. Soße)") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+            )
+            ZutatNaehrwerteBereich(vm, s, z)
+        }
+    }
+}
+
+/** Aufklappbarer Bereich „Nährwerte je 100 g“ einer Zutat (Grundlage für „Aus Zutaten berechnen“), wie im Web. */
+@Composable
+private fun ZutatNaehrwerteBereich(vm: AppViewModel, s: Screen.RecipeEdit, z: ZutatEntwurf) {
+    var offen by remember { mutableStateOf(false) }
+    val kcalKurz = Portionsrechner.zahl(z.kcal100)?.let { "${zahlDe(Portionsrechner.text(it))} kcal" }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(
+            onClick = {
+                offen = !offen
+                if (!offen) vm.clearIngredientFoods()
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Nährwerte je 100 g", Modifier.weight(1f))
+            if (kcalKurz != null) Text("$kcalKurz  ", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+            Text(if (offen) "zuklappen" else "aufklappen", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+        }
+        if (offen) {
+            var suche by remember { mutableStateOf(z.name) }
+            OutlinedTextField(
+                suche, { suche = it; vm.searchIngredientFoods(s, z, it) }, label = { Text("Lebensmittel suchen (Bundeslebensmittelschlüssel)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            if (vm.rezeptFoodZeile === z) {
+                vm.rezeptFoods.take(8).forEach { f ->
+                    TextButton(
+                        onClick = {
+                            z.kcal100 = f.kcal100g.toString()
+                            z.eiweiss100 = f.protein100g?.let { Portionsrechner.text(it) }.orEmpty()
+                            z.fett100 = f.fat100g?.let { Portionsrechner.text(it) }.orEmpty()
+                            z.kh100 = f.carbs100g?.let { Portionsrechner.text(it) }.orEmpty()
+                            suche = f.name
+                            vm.clearIngredientFoods()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(f.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                        Text("${f.kcal100g} kcal", color = Hc.farben.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Zahlenfeld(z.kcal100, { z.kcal100 = it }, "kcal", Modifier.weight(1f))
+                Zahlenfeld(z.eiweiss100, { z.eiweiss100 = it }, "Eiweiß (g)", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Zahlenfeld(z.fett100, { z.fett100 = it }, "Fett (g)", Modifier.weight(1f))
+                Zahlenfeld(z.kh100, { z.kh100 = it }, "KH (g)", Modifier.weight(1f))
+            }
+            if (z.einheit !in Zutatenrechner.GEWICHT_JE_EINHEIT) {
+                Zahlenfeld(z.gProEinheit, { z.gProEinheit = it }, "Gewicht je ${RecipeUnits.label(z.einheit).takeIf { it != "–" } ?: "Einheit"} in g (z. B. 60)", Modifier.fillMaxWidth())
+            }
+            Text(
+                "Werte je 100 g; das Rezept rechnet daraus mit „Aus Zutaten berechnen“ die Nährwerte je Portion. Quelle der Suche: Bundeslebensmittelschlüssel 4.0 · Max Rubner-Institut.",
+                style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
             )
         }
     }

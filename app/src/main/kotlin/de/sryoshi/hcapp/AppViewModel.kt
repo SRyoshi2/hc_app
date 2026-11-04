@@ -102,6 +102,7 @@ sealed interface Screen {
     /** [month] als `JJJJ-MM`. */
     data class HealthMonth(val instance: Instance, val me: Me, val month: String) : Screen
     data class HealthWeight(val instance: Instance, val me: Me) : Screen
+    data class HealthMetrics(val instance: Instance, val me: Me) : Screen
     data class HealthTemplates(val instance: Instance, val me: Me) : Screen
     data class HealthChecks(val instance: Instance, val me: Me) : Screen
     data class HealthCheckDetail(val instance: Instance, val me: Me, val id: Long, val title: String) : Screen
@@ -183,6 +184,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var foods by mutableStateOf<List<FoodSuggestion>>(emptyList())
         private set
     private var foodJob: Job? = null
+    /** Vorschläge für die Nährwerte je 100 g einer Zutat im Rezept-Editor; gehören zur Zeile [rezeptFoodZeile]. */
+    var rezeptFoods by mutableStateOf<List<FoodSuggestion>>(emptyList())
+        private set
+    var rezeptFoodZeile by mutableStateOf<ZutatEntwurf?>(null)
+        private set
+    private var rezeptFoodJob: Job? = null
 
     var checks by mutableStateOf<List<HealthCheck>>(emptyList())
         private set
@@ -257,6 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.HealthDay -> Screen.Health(s.instance, s.me)
                 is Screen.HealthMonth -> Screen.Health(s.instance, s.me)
                 is Screen.HealthWeight -> Screen.Health(s.instance, s.me)
+                is Screen.HealthMetrics -> Screen.HealthWeight(s.instance, s.me)
                 is Screen.HealthTemplates -> Screen.Health(s.instance, s.me)
                 is Screen.HealthChecks -> Screen.Health(s.instance, s.me)
                 is Screen.HealthVaccinations -> Screen.Health(s.instance, s.me)
@@ -693,10 +701,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         healthProfil = api.healthProfile()
     }
 
-    fun addWeight(s: Screen.HealthWeight, kg: String, date: String?) = run(s.instance) {
+    fun addWeight(s: Screen.HealthWeight, kg: String, date: String?, messwerte: de.sryoshi.hcapp.core.WeightMetrics? = null) = run(s.instance) {
         val api = client(s.instance)
-        api.addWeight(kg, date)
+        api.addWeight(kg, date, messwerte)
         gewichte = api.weights().results
+        healthProfil = api.healthProfile()
+    }
+
+    fun loadMetrics(s: Screen.HealthMetrics) = run(s.instance) {
+        val api = client(s.instance)
+        gewichte = api.allWeights()
         healthProfil = api.healthProfile()
     }
 
@@ -1163,6 +1177,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             downloadFortschritt = null
         }
+    }
+
+    /** Sucht Lebensmittel (Bundeslebensmittelschlüssel) für die Werte je 100 g einer Zutat; Störungen bedeuten „keine Vorschläge“. */
+    fun searchIngredientFoods(s: Screen.RecipeEdit, zeile: ZutatEntwurf, text: String) {
+        rezeptFoodJob?.cancel()
+        rezeptFoodZeile = zeile
+        if (text.trim().length < 2) {
+            rezeptFoods = emptyList()
+            return
+        }
+        rezeptFoodJob = viewModelScope.launch {
+            rezeptFoods = try {
+                client(s.instance).searchFoods(text)
+            } catch (e: ApiException) {
+                emptyList()
+            }
+        }
+    }
+
+    fun clearIngredientFoods() {
+        rezeptFoodJob?.cancel()
+        rezeptFoods = emptyList()
+        rezeptFoodZeile = null
     }
 
     fun clearFoods() {

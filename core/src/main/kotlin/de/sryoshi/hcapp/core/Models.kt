@@ -163,6 +163,13 @@ data class Ingredient(
     @SerialName("shopping_category") val shoppingCategory: String = "",
     val store: String = "",
     val price: String? = null,
+    /** Nährwerte je 100 g (API 0.93.1120); `null` = unbekannt, nicht 0. */
+    @SerialName("kcal_100g") val kcal100g: String? = null,
+    @SerialName("protein_100g") val protein100g: String? = null,
+    @SerialName("fat_100g") val fat100g: String? = null,
+    @SerialName("carbs_100g") val carbs100g: String? = null,
+    /** Gewicht je Einheit in g für Einheiten ohne Gewicht (Stück, EL …). */
+    @SerialName("grams_per_unit") val gramsPerUnit: String? = null,
 )
 
 @Serializable

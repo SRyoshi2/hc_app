@@ -71,7 +71,28 @@ data class HealthProfile(
 )
 
 @Serializable
-data class WeightEntry(val id: Long, val date: String, @SerialName("weight_kg") val weightKg: String)
+data class WeightEntry(
+    val id: Long,
+    val date: String,
+    @SerialName("weight_kg") val weightKg: String,
+    /** Weitere Messwerte (API 0.93.1123); `null` = nicht gemessen. */
+    @SerialName("body_fat_pct") val bodyFatPct: String? = null,
+    @SerialName("subcutaneous_fat_pct") val subcutaneousFatPct: String? = null,
+    @SerialName("visceral_fat") val visceralFat: String? = null,
+    @SerialName("muscle_kg") val muscleKg: String? = null,
+) {
+    val hatMesswerte: Boolean get() = bodyFatPct != null || subcutaneousFatPct != null || visceralFat != null || muscleKg != null
+}
+
+/** Weitere Messwerte beim Wiegen; nur gesetzte (nicht-`null`) Werte werden gesendet, ein Wert des Tages bleibt sonst unberührt. */
+class WeightMetrics(
+    val bodyFatPct: String? = null,
+    val subcutaneousFatPct: String? = null,
+    val visceralFat: String? = null,
+    val muscleKg: String? = null,
+) {
+    val leer: Boolean get() = bodyFatPct == null && subcutaneousFatPct == null && visceralFat == null && muscleKg == null
+}
 
 @Serializable
 data class CalorieEntry(

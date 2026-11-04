@@ -11,13 +11,32 @@ import de.sryoshi.hcapp.core.RecipeDetail
 import de.sryoshi.hcapp.core.RecipePatch
 import de.sryoshi.hcapp.core.RichText
 import de.sryoshi.hcapp.core.StepInput
+import de.sryoshi.hcapp.core.ZutatNaehrwerte
 
 /** Eine Zutat im Editor. Geschäft, Einkaufskategorie und Preis sind hier nicht bearbeitbar, bleiben aber erhalten. */
 class ZutatEntwurf(
     val id: Long?,
     name: String = "", menge: String = "", einheit: String = "", hinweis: String = "", abschnitt: String = "",
     val geschaeft: String = "", val kategorie: String = "", val preis: String? = null,
+    kcal100: String = "", eiweiss100: String = "", fett100: String = "", kh100: String = "", gProEinheit: String = "",
 ) {
+    /** Nährwerte je 100 g (Text, Komma oder Punkt); `gProEinheit` rechnet Stück, EL usw. in Gramm um. */
+    var kcal100 by mutableStateOf(kcal100)
+    var eiweiss100 by mutableStateOf(eiweiss100)
+    var fett100 by mutableStateOf(fett100)
+    var kh100 by mutableStateOf(kh100)
+    var gProEinheit by mutableStateOf(gProEinheit)
+
+    private val naehrwerteOriginal = listOf(kcal100, eiweiss100, fett100, kh100, gProEinheit).map { it.trim() }
+
+    private fun aktuell() = listOf(kcal100, eiweiss100, fett100, kh100, gProEinheit).map { it.trim() }
+
+    /** Sind Werte je 100 g eingetragen (oder waren es)? */
+    val hatNaehrwerte: Boolean get() = aktuell().any { it.isNotEmpty() }
+
+    /** `true`, wenn die Werte gegenüber dem Laden geändert wurden; nur dann werden sie gesendet (sonst bleiben sie auf dem Server unberührt). */
+    val naehrwerteGeaendert: Boolean get() = aktuell() != naehrwerteOriginal
+
     var name by mutableStateOf(name)
     var menge by mutableStateOf(menge)
     var einheit by mutableStateOf(einheit)
@@ -79,7 +98,8 @@ class RezeptEntwurf(val key: String?, val original: RecipeDetail?, klartext: (St
     init {
         original?.ingredientSections?.forEach { abschnitt ->
             abschnitt.ingredients.forEach { z ->
-                zutaten.add(ZutatEntwurf(z.id, z.name, zahlKurz(z.amount), z.unit, z.note, abschnitt.section, z.store, z.shoppingCategory, z.price))
+                zutaten.add(ZutatEntwurf(z.id, z.name, zahlKurz(z.amount), z.unit, z.note, abschnitt.section, z.store, z.shoppingCategory, z.price,
+                    zahlKurz(z.kcal100g), zahlKurz(z.protein100g), zahlKurz(z.fat100g), zahlKurz(z.carbs100g), zahlKurz(z.gramsPerUnit)))
             }
         }
         original?.steps?.sortedBy { it.order }?.forEach { s ->
@@ -127,6 +147,13 @@ class RezeptEntwurf(val key: String?, val original: RecipeDetail?, klartext: (St
             IngredientInput(
                 id = z.id, name = z.name.trim(), amount = dezimal(z.menge, "ingredients[$i].amount"), unit = z.einheit,
                 note = z.hinweis.trim(), section = z.abschnitt.trim(), store = z.geschaeft, shoppingCategory = z.kategorie, price = z.preis,
+                naehrwerte = if (z.naehrwerteGeaendert) ZutatNaehrwerte(
+                    kcal100g = dezimal(z.kcal100, "ingredients[$i].kcal_100g"),
+                    protein100g = dezimal(z.eiweiss100, "ingredients[$i].protein_100g"),
+                    fat100g = dezimal(z.fett100, "ingredients[$i].fat_100g"),
+                    carbs100g = dezimal(z.kh100, "ingredients[$i].carbs_100g"),
+                    gramsPerUnit = dezimal(z.gProEinheit, "ingredients[$i].grams_per_unit"),
+                ) else null,
             )
         }
         val schritteListe = schritte.filter { it.text.isNotBlank() }.map { StepInput(it.ueberschrift.trim(), it.alsHtml()) }

@@ -88,6 +88,20 @@ class RecipeWriteTest {
     }
 
     @Test
+    fun `Zutat-Naehrwerte nur senden, wenn gesetzt`() = runTest {
+        server.enqueue(json(detail))
+        client.updateRecipe("r1", RecipePatch().ingredients(listOf(
+            IngredientInput(id = 1, name = "Hafer"),
+            IngredientInput(id = 2, name = "Ei", naehrwerte = ZutatNaehrwerte(kcal100g = "137", protein100g = "12.5", gramsPerUnit = "60")),
+        )))
+        val z = body(server.takeRequest())["ingredients"]!!.jsonArray
+        assertNull(z[0].jsonObject["kcal_100g"], "unberührt: Werte bleiben auf dem Server")
+        assertEquals("137", z[1].jsonObject["kcal_100g"]!!.jsonPrimitive.content)
+        assertEquals("60", z[1].jsonObject["grams_per_unit"]!!.jsonPrimitive.content)
+        assertTrue(z[1].jsonObject["fat_100g"] is JsonNull, "nicht gesetzt = leeren")
+    }
+
+    @Test
     fun `leere Menge wird zu null`() = runTest {
         server.enqueue(json(detail))
         client.updateRecipe("r1", RecipePatch().ingredients(listOf(IngredientInput(name = "Pfeffer", amount = "  "))))

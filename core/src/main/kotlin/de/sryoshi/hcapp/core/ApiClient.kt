@@ -206,11 +206,25 @@ class ApiClient(
     suspend fun weights(limit: Int = 200, offset: Int = 0): Page<WeightEntry> =
         get("health/weights/", "limit" to limit.toString(), "offset" to offset.toString())
 
+    /** Alle Gewichtseinträge (der Server liefert höchstens 200 je Seite). */
+    suspend fun allWeights(): List<WeightEntry> {
+        val alle = mutableListOf<WeightEntry>()
+        while (true) {
+            val seite = weights(limit = 200, offset = alle.size)
+            alle += seite.results
+            if (seite.results.isEmpty() || alle.size >= seite.count) return alle
+        }
+    }
+
     /** Erneutes Wiegen am selben Tag ersetzt den Wert. [date] `null` = heute (Server). */
-    suspend fun addWeight(kg: String, date: String? = null): WeightEntry =
+    suspend fun addWeight(kg: String, date: String? = null, metrics: WeightMetrics? = null): WeightEntry =
         post("health/weights/", JsonObject(buildMap<String, JsonElement> {
             put("weight_kg", JsonPrimitive(kg))
             date?.let { put("date", JsonPrimitive(it)) }
+            metrics?.bodyFatPct?.let { put("body_fat_pct", JsonPrimitive(it)) }
+            metrics?.subcutaneousFatPct?.let { put("subcutaneous_fat_pct", JsonPrimitive(it)) }
+            metrics?.visceralFat?.let { put("visceral_fat", JsonPrimitive(it)) }
+            metrics?.muscleKg?.let { put("muscle_kg", JsonPrimitive(it)) }
         }))
 
     suspend fun deleteWeight(id: Long) = ohneAntwort("DELETE", "health/weights/$id/")

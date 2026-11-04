@@ -111,6 +111,7 @@ fun HcApp(vm: AppViewModel) {
         is Screen.HealthDay -> "Kalorientracker"
         is Screen.HealthMonth -> "Monatsübersicht"
         is Screen.HealthWeight -> "Gewicht"
+        is Screen.HealthMetrics -> "Messwerte"
         is Screen.HealthTemplates -> "Mahlzeitvorlagen"
         is Screen.HealthChecks -> "Arztbesuche"
         is Screen.HealthCheckDetail -> s.title
@@ -182,6 +183,7 @@ fun HcApp(vm: AppViewModel) {
                 is Screen.HealthDay -> HealthDayScreen(vm, s)
                 is Screen.HealthMonth -> HealthMonthScreen(vm, s)
                 is Screen.HealthWeight -> HealthWeightScreen(vm, s)
+                is Screen.HealthMetrics -> HealthMetricsScreen(vm, s)
                 is Screen.HealthTemplates -> HealthTemplatesScreen(vm, s)
                 is Screen.HealthChecks -> HealthChecksScreen(vm, s)
                 is Screen.HealthCheckDetail -> HealthCheckScreen(vm, s)

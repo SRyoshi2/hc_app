@@ -49,7 +49,7 @@ object TrainingIntensity {
 object TrainingSports {
     val alle = listOf(
         "laufen" to "Laufen", "radfahren" to "Radfahren", "schwimmen" to "Schwimmen", "kraft" to "Kraft / Fitness",
-        "wandern" to "Wandern", "spaziergang" to "Spaziergang", "sonstiges" to "Sonstiges",
+        "crosstrainer" to "Crosstrainer", "rudergeraet" to "Rudergerät", "wandern" to "Wandern", "spaziergang" to "Spaziergang", "sonstiges" to "Sonstiges",
     )
 }
 

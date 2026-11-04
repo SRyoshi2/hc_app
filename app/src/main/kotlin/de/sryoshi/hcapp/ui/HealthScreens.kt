@@ -69,6 +69,7 @@ import de.sryoshi.hcapp.core.HealthProfilePatch
 import de.sryoshi.hcapp.core.MealTemplate
 import de.sryoshi.hcapp.core.MealTemplatePatch
 import de.sryoshi.hcapp.core.Portionsrechner
+import de.sryoshi.hcapp.core.WeightMetrics
 import de.sryoshi.hcapp.ui.theme.Hc
 import java.time.LocalDate
 import java.time.YearMonth
@@ -417,6 +418,15 @@ fun HealthWeightScreen(vm: AppViewModel, s: Screen.HealthWeight) {
     var pruefen by remember { mutableStateOf(false) }
     var zielDialog by remember { mutableStateOf(false) }
     val kgZahl = Portionsrechner.zahl(kg)?.takeIf { it in 20.0..400.0 }
+    // Weitere Messwerte (freiwillig, API 0.93.1123)
+    var mehr by remember { mutableStateOf(false) }
+    var koerperfett by remember { mutableStateOf("") }
+    var subkutan by remember { mutableStateOf("") }
+    var viszeral by remember { mutableStateOf("") }
+    var muskel by remember { mutableStateOf("") }
+    fun grenze(text: String, von: Double, bis: Double): Boolean = text.isBlank() || Portionsrechner.zahl(text)?.let { it in von..bis } == true
+    val mehrGueltig = grenze(koerperfett, 2.0, 70.0) && grenze(subkutan, 2.0, 70.0) && grenze(viszeral, 0.0, 59.0) && grenze(muskel, 5.0, 150.0) &&
+        (muskel.isBlank() || kgZahl == null || (Portionsrechner.zahl(muskel) ?: 0.0) <= kgZahl)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -448,13 +458,36 @@ fun HealthWeightScreen(vm: AppViewModel, s: Screen.HealthWeight) {
                     DatumFeld("Datum", datum, { datum = it }, Modifier.fillMaxWidth())
                     Dezimalfeld(kg, { kg = it }, "Gewicht in kg", Modifier.fillMaxWidth(), fehler = pruefen && kgZahl == null)
                     Text("Ein zweites Wiegen am selben Tag ersetzt den Wert.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
+                    TextButton(onClick = { mehr = !mehr }) { Text(if (mehr) "Weitere Messwerte ausblenden" else "Weitere Messwerte (freiwillig)") }
+                    if (mehr) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Dezimalfeld(koerperfett, { koerperfett = it }, "Körperfett (%)", Modifier.weight(1f), fehler = pruefen && !grenze(koerperfett, 2.0, 70.0))
+                            Dezimalfeld(subkutan, { subkutan = it }, "Subkutanes Fett (%)", Modifier.weight(1f), fehler = pruefen && !grenze(subkutan, 2.0, 70.0))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Dezimalfeld(viszeral, { viszeral = it }, "Viszeralfett (Stufe)", Modifier.weight(1f), fehler = pruefen && !grenze(viszeral, 0.0, 59.0))
+                            Dezimalfeld(muskel, { muskel = it }, "Muskelmasse (kg)", Modifier.weight(1f), fehler = pruefen && !grenze(muskel, 5.0, 150.0))
+                        }
+                        Text(
+                            "Wer am selben Tag nur das Gewicht noch einmal einträgt, löscht eingetragene Messwerte nicht.",
+                            style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
+                        )
+                    }
                     Button(
                         onClick = {
-                            if (kgZahl == null) pruefen = true
-                            else { vm.addWeight(s, String.format(Locale.US, "%.1f", kgZahl), datum); kg = ""; pruefen = false }
+                            if (kgZahl == null || !mehrGueltig) pruefen = true
+                            else {
+                                fun feld(text: String) = Portionsrechner.zahl(text)?.let { Portionsrechner.text(it) }
+                                val messwerte = WeightMetrics(feld(koerperfett), feld(subkutan), feld(viszeral), feld(muskel)).takeUnless { it.leer }
+                                vm.addWeight(s, String.format(Locale.US, "%.1f", kgZahl), datum, messwerte)
+                                kg = ""; koerperfett = ""; subkutan = ""; viszeral = ""; muskel = ""; pruefen = false
+                            }
                         },
                         enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     ) { Text("Speichern") }
+                    if (vm.gewichte.any { it.hatMesswerte }) {
+                        OutlinedButton(onClick = { vm.show(Screen.HealthMetrics(s.instance, s.me)) }, modifier = Modifier.fillMaxWidth()) { Text("Messwerte ansehen") }
+                    }
                 }
             }
         }
@@ -463,7 +496,18 @@ fun HealthWeightScreen(vm: AppViewModel, s: Screen.HealthWeight) {
         items(vm.gewichte.sortedByDescending { it.date }, key = { it.id }) { w ->
             HcKarte(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(Datum.anzeige(w.date), Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(Datum.anzeige(w.date))
+                        if (w.hatMesswerte) {
+                            Text(
+                                listOfNotNull(
+                                    w.bodyFatPct?.let { "KFA ${zahlDe(it)} %" }, w.subcutaneousFatPct?.let { "subkutan ${zahlDe(it)} %" },
+                                    w.visceralFat?.let { "Viszeral ${zahlDe(it)}" }, w.muscleKg?.let { "Muskeln ${zahlDe(it)} kg" },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
+                            )
+                        }
+                    }
                     Text("${zahlDe(w.weightKg)} kg", fontWeight = FontWeight.SemiBold)
                     IconButton(onClick = { vm.deleteWeight(s, w.id) }) { Icon(Icons.Default.Delete, "Eintrag löschen", tint = Hc.farben.muted) }
                 }

@@ -33,6 +33,8 @@ data class IngredientInput(
     val store: String = "",
     val shoppingCategory: String = "",
     val price: String? = null,
+    /** Nährwerte je 100 g: `null` = nicht mitsenden (gespeicherte Werte bleiben unberührt). */
+    val naehrwerte: ZutatNaehrwerte? = null,
 ) {
     companion object {
         /** Übernimmt eine vorhandene Zutat unverändert, damit beim Speichern nichts verloren geht. */
@@ -42,6 +44,18 @@ data class IngredientInput(
         )
     }
 }
+
+/**
+ * Nährwerte je 100 g einer Zutat zum Speichern. Jedes `null` leert den Wert auf dem Server (unbekannt); Zahlen als Text mit
+ * Punkt, 0 bis 5000.
+ */
+data class ZutatNaehrwerte(
+    val kcal100g: String? = null,
+    val protein100g: String? = null,
+    val fat100g: String? = null,
+    val carbs100g: String? = null,
+    val gramsPerUnit: String? = null,
+)
 
 /** Ein Zubereitungsschritt zum Speichern. [text] ist HTML (siehe [RichText.klartextZuHtml]). */
 data class StepInput(val heading: String = "", val text: String)
@@ -85,6 +99,13 @@ class RecipePatch {
             put("store", JsonPrimitive(z.store))
             put("shopping_category", JsonPrimitive(z.shoppingCategory))
             put("price", text(z.price?.takeIf { it.isNotBlank() }))
+            z.naehrwerte?.let { n ->
+                put("kcal_100g", text(n.kcal100g?.takeIf { it.isNotBlank() }))
+                put("protein_100g", text(n.protein100g?.takeIf { it.isNotBlank() }))
+                put("fat_100g", text(n.fat100g?.takeIf { it.isNotBlank() }))
+                put("carbs_100g", text(n.carbs100g?.takeIf { it.isNotBlank() }))
+                put("grams_per_unit", text(n.gramsPerUnit?.takeIf { it.isNotBlank() }))
+            }
         })
     }))
 

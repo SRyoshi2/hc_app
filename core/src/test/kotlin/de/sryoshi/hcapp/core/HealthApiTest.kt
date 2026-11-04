@@ -239,4 +239,33 @@ class HealthApiTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("<html>"))
         assertEquals(ApiException.NO_API, assertFailsWith<ApiException> { client.searchFoods("hafer") }.code)
     }
+
+    @Test
+    fun `Weitere Messwerte beim Wiegen`() = runTest {
+        server.enqueue(json("""{"id":3,"date":"2026-11-03","weight_kg":"81.5","body_fat_pct":"18.2","subcutaneous_fat_pct":null,"visceral_fat":"7.5","muscle_kg":"36.0"}""", 201))
+        val w = client.addWeight("81.5", "2026-11-03", WeightMetrics(bodyFatPct = "18.2", visceralFat = "7.5", muscleKg = "36.0"))
+        val b = body(server.takeRequest())
+        assertEquals(setOf("weight_kg", "date", "body_fat_pct", "visceral_fat", "muscle_kg"), b.keys)
+        assertEquals("18.2", w.bodyFatPct)
+        assertNull(w.subcutaneousFatPct)
+        assertTrue(w.hatMesswerte)
+    }
+
+    @Test
+    fun `Nur Gewicht sendet keine Messwerte`() = runTest {
+        server.enqueue(json("""{"id":3,"date":"2026-11-03","weight_kg":"81.5"}""", 201))
+        val w = client.addWeight("81.5")
+        assertEquals(setOf("weight_kg"), body(server.takeRequest()).keys)
+        assertTrue(!w.hatMesswerte)
+    }
+
+    @Test
+    fun `Alle Gewichte ueber mehrere Seiten`() = runTest {
+        fun zeile(i: Int) = """{"id":$i,"date":"2026-01-%02d","weight_kg":"80.0"}""".format(i)
+        server.enqueue(json("""{"count":201,"results":[${(1..200).joinToString(",") { zeile(it % 28 + 1) }}]}"""))
+        server.enqueue(json("""{"count":201,"results":[${zeile(5)}]}"""))
+        assertEquals(201, client.allWeights().size)
+        assertTrue("offset=0" in server.takeRequest().path!!)
+        assertTrue("offset=200" in server.takeRequest().path!!)
+    }
 }
