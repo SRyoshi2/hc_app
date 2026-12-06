@@ -131,6 +131,7 @@ fun HcApp(vm: AppViewModel) {
         is Screen.Downloads -> "Download Center"
         is Screen.DownloadDetail -> s.title
         is Screen.Tasks -> "Aufgaben"
+        is Screen.HealthConnect -> "Health Connect"
     }
     val welt = s.welt()
     val (kopfFarbe, kopfText) = Hc.farben.kopf(welt)
@@ -204,6 +205,7 @@ fun HcApp(vm: AppViewModel) {
                 is Screen.Downloads -> DownloadsScreen(vm, s)
                 is Screen.DownloadDetail -> DownloadDetailScreen(vm, s)
                 is Screen.Tasks -> TasksScreen(vm, s)
+                is Screen.HealthConnect -> HealthConnectScreen(vm, s)
             }
             if (vm.busy) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(8.dp))
         }

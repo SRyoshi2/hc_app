@@ -121,6 +121,7 @@ sealed interface Screen {
     data class Downloads(val instance: Instance, val me: Me) : Screen
     /** Aufgaben; die Ansicht (`mine`, `assigned`, `archive`) und die Filter hält der ViewModel. */
     data class Tasks(val instance: Instance, val me: Me) : Screen
+    data class HealthConnect(val instance: Instance, val me: Me) : Screen
     data class DownloadDetail(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
     /** [source] ist `tracker` oder `plan`. */
     data class HealthTraffic(val instance: Instance, val me: Me, val week: String, val source: String) : Screen
@@ -258,6 +259,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var taskPrio by mutableStateOf("")
         private set
 
+    /** Kurzbericht des letzten Health-Connect-Abgleichs in dieser Sitzung. */
+    var hcBericht by mutableStateOf<String?>(null)
+        private set
+
     var oweMe by mutableStateOf<OweMeOverview?>(null)
         private set
     var konto by mutableStateOf<OweMeAccountDetail?>(null)
@@ -296,6 +301,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.Notifications -> Screen.Home(s.instance, s.me)
                 is Screen.Downloads -> Screen.Home(s.instance, s.me)
                 is Screen.Tasks -> Screen.Home(s.instance, s.me)
+                is Screen.HealthConnect -> Screen.Health(s.instance, s.me)
                 is Screen.DownloadDetail -> Screen.Downloads(s.instance, s.me)
                 is Screen.OweMeUebersicht -> Screen.Home(s.instance, s.me)
                 is Screen.OweMeKonto -> Screen.OweMeUebersicht(s.instance, s.me)
@@ -1263,6 +1269,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Mögliche Zuständige für eine Aufgabe: die Benutzer, mit denen sich auch teilen lässt. */
     fun loadAssignees(instance: Instance) = run(instance) { teilBenutzer = client(instance).shareUsers().results }
+
+    // ── Health Connect ──────────────────────────────────────────────────
+
+    /** Gleicht für die eingeschalteten Datenarten und Richtungen mit Health Connect ab. */
+    fun hcAbgleichen(s: Screen.HealthConnect) = run(s.instance) {
+        val einstellungen = de.sryoshi.hcapp.healthconnect.HcEinstellungen(getApplication<Application>(), s.instance.id)
+        val bericht = de.sryoshi.hcapp.healthconnect.HcAbgleich(getApplication<Application>(), client(s.instance), s.instance.id, einstellungen).abgleichen()
+        einstellungen.letzterAbgleich = System.currentTimeMillis()
+        einstellungen.letzterBericht = bericht.text
+        hcBericht = bericht.text
+    }
 
     fun clearFoods() {
         foodJob?.cancel()

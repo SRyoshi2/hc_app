@@ -254,6 +254,7 @@ private fun HealthUebersicht(vm: AppViewModel, s: Screen.Health, p: HealthProfil
         item { NavigationsZeile("Mahlzeitvorlagen") { vm.show(Screen.HealthTemplates(s.instance, s.me)) } }
         item { NavigationsZeile("Ernährungsampel") { vm.show(Screen.HealthTraffic(s.instance, s.me, LocalDate.now().toString(), "tracker")) } }
         item { NavigationsZeile("Arztbesuche") { vm.show(Screen.HealthChecks(s.instance, s.me)) } }
+        item { NavigationsZeile("Health Connect (Fitbit, Uhren u. a.)") { vm.show(Screen.HealthConnect(s.instance, s.me)) } }
         item { NavigationsZeile("Impfbuch") { vm.show(Screen.HealthVaccinations(s.instance, s.me)) } }
         item { NavigationsZeile("Laborwerte") { vm.show(Screen.HealthLabs(s.instance, s.me)) } }
         if (p.trainingEnabled) item { NavigationsZeile("Training") { vm.show(Screen.HealthTraining(s.instance, s.me, LocalDate.now().toString())) } }

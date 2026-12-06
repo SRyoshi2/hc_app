@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coil.compose)
+    implementation(libs.health.connect)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
