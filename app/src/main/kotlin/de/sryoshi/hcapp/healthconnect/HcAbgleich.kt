@@ -331,10 +331,14 @@ class HcAbgleich(
             val zuSchreiben = mutableListOf<Record>()
             val hashes = mutableMapOf<String, String>()
             // Nur Tage mit Einträgen laden: Das Lesen eines Tages übernimmt dort beim ersten Mal den Speiseplan als Einträge.
-            val monate = generateSequence(vonTag.withDayOfMonth(1)) { it.plusMonths(1) }.takeWhile { !it.isAfter(heute) }
-            val tage = monate.flatMap { m -> api.calorieMonth(m.toString().take(7)).days.asSequence() }
-                .filter { it.totalKcal > 0 && it.date >= vonTag.toString() && it.date <= heute.toString() }
-                .map { it.date }.toList()
+            val tage = mutableListOf<String>()
+            var monat = vonTag.withDayOfMonth(1)
+            while (!monat.isAfter(heute)) {
+                api.calorieMonth(monat.toString().take(7)).days
+                    .filter { it.totalKcal > 0 && it.date >= vonTag.toString() && it.date <= heute.toString() }
+                    .forEach { tage += it.date }
+                monat = monat.plusMonths(1)
+            }
             for (datum in tage) {
                 val tag = runCatching { LocalDate.parse(datum) }.getOrNull() ?: continue
                 for (e in api.calorieDay(datum).entries) {
