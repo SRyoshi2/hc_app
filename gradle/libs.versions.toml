@@ -10,7 +10,7 @@ lifecycle = "2.8.7"
 navigation = "2.8.5"
 coreKtx = "1.15.0"
 coil = "2.7.0"
-healthConnect = "1.0.0"
+healthConnect = "1.1.0"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

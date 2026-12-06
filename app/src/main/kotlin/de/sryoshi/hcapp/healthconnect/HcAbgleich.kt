@@ -130,7 +130,7 @@ class HcAbgleich(
 
     private fun lokalerTag(i: Instant): LocalDate = i.atZone(zone).toLocalDate()
 
-    private fun metadata(kennung: String) = Metadata(clientRecordId = kennung, clientRecordVersion = System.currentTimeMillis())
+    private fun metadata(kennung: String) = Metadata.manualEntry(clientRecordId = kennung, clientRecordVersion = System.currentTimeMillis())
 
     private fun fremd(r: Record) = r.metadata.dataOrigin.packageName != eigenesPaket
 
