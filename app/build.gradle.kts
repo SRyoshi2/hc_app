@@ -22,7 +22,7 @@ val keystorePfad = signWert("storeFile", "HC_KEYSTORE_FILE")
 
 android {
     namespace = "de.sryoshi.hcapp"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "de.sryoshi.hcapp"
