@@ -121,9 +121,9 @@ class NavigationTest {
     fun `Tempo aus den letzten Minuten bestimmt die Restzeit`() {
         val nav = Navigator(Route(gerade(5, 0.01)), planMinuten = 600.0)
         nav.aktualisieren(Fix(48.0, 9.0, zeitMs = 1))
-        // 1112 m in 600 s ≈ 1,85 m/s; Rest ≈ 3336 m ≈ 30 Minuten
-        val z = nav.aktualisieren(Fix(48.01, 9.0, zeitMs = 600_001))!!
-        assertEquals(30.0, z.restMinuten!!, 1.5)
+        // 1112 m in 240 s ≈ 4,63 m/s (das Tempofenster reicht fünf Minuten zurück); Rest ≈ 3336 m ≈ 12 Minuten
+        val z = nav.aktualisieren(Fix(48.01, 9.0, zeitMs = 240_001))!!
+        assertEquals(12.0, z.restMinuten!!, 0.6)
     }
 
     @Test
