@@ -241,6 +241,16 @@ class ApiClient(
     suspend fun updateCalorieEntry(id: Long, patch: CalorieEntryPatch): CalorieEntry =
         send("PATCH", "health/calorie-entries/$id/", patch.alsJson())
 
+    /**
+     * Kopiert eine Mahlzeit auf [date] (`JJJJ-MM-TT`), mit Art der Mahlzeit und Nährwerten; [servings] überschreibt die Portionen.
+     * Gibt es den Endpunkt auf der Instanz nicht (älterer Stand), meldet das [ApiException.NO_API].
+     */
+    suspend fun copyCalorieEntry(id: Long, date: String, servings: String? = null): CalorieEntry =
+        post("health/calorie-entries/$id/copy/", JsonObject(buildMap<String, JsonElement> {
+            put("date", JsonPrimitive(date))
+            servings?.let { put("servings", JsonPrimitive(it)) }
+        }))
+
     suspend fun deleteCalorieEntry(id: Long) = ohneAntwort("DELETE", "health/calorie-entries/$id/")
 
     suspend fun mealTemplates(): Page<MealTemplate> = get("health/meal-templates/", "limit" to "200")

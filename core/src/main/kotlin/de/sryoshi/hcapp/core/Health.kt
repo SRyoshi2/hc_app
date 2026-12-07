@@ -112,7 +112,19 @@ data class CalorieEntry(
     @SerialName("has_nutrients") val hasNutrients: Boolean = false,
     /** Eine KI-Schätzung würde etwas beitragen: kein Rezept dahinter und noch keine Nährwerte. */
     @SerialName("needs_estimate") val needsEstimate: Boolean = false,
+    /** Art der Mahlzeit (API 0.95.1018): `breakfast`, `lunch`, `dinner`, `snack`, `other` oder `null` (nicht angegeben). */
+    @SerialName("meal_type") val mealType: String? = null,
 )
+
+/** Die Arten einer Mahlzeit im Kalorientracker (`health.models.MEAL_TYPE_CHOICES`). */
+object MealType {
+    val alle: List<Pair<String, String>> = listOf(
+        "breakfast" to "Frühstück", "lunch" to "Mittagessen", "dinner" to "Abendessen", "snack" to "Snack", "other" to "Sonstiges",
+    )
+
+    /** Beschriftung; unbekannte Werte einer neueren Instanz werden unverändert gezeigt, `null` und leer ergeben `null`. */
+    fun label(code: String?): String? = code?.takeIf { it.isNotBlank() }?.let { c -> alle.firstOrNull { it.first == c }?.second ?: c }
+}
 
 /** `GET /health/calories/<JJJJ-MM-TT>/`. Lesen übernimmt beim ersten Mal die Mahlzeiten des Speiseplans als Einträge. */
 @Serializable
@@ -234,6 +246,8 @@ class CalorieEntryPatch {
     fun proteinG(gramm: String?) = setze("protein_g", text(gramm))
     fun fatG(gramm: String?) = setze("fat_g", text(gramm))
     fun carbsG(gramm: String?) = setze("carbs_g", text(gramm))
+    /** Art der Mahlzeit (siehe [MealType]); `null` entfernt die Angabe. */
+    fun mealType(code: String?) = setze("meal_type", text(code))
     internal fun alsJson() = JsonObject(felder)
 }
 

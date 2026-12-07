@@ -53,6 +53,7 @@ import de.sryoshi.hcapp.core.CalorieDay
 import de.sryoshi.hcapp.core.CalorieEntry
 import de.sryoshi.hcapp.core.CalorieEntryPatch
 import de.sryoshi.hcapp.core.FoodSuggestion
+import de.sryoshi.hcapp.core.MealType
 import de.sryoshi.hcapp.core.Portionsrechner
 import de.sryoshi.hcapp.ui.theme.Hc
 import kotlinx.coroutines.delay
@@ -193,6 +194,7 @@ private fun EintragZeile(e: CalorieEntry, onCopy: () -> Unit, onClick: () -> Uni
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = MaterialTheme.typography.bodyLarge)
+                MealType.label(e.mealType)?.let { Pille(it, Hc.farben.appSoft, Hc.farben.appInk, Modifier.padding(vertical = 2.dp)) }
                 Text(
                     "${e.kcalPerServing} kcal × ${zahlDe(e.servings)}" + if (e.source == "mealplan") " · Speiseplan" else "",
                     style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
@@ -249,6 +251,8 @@ private fun MahlzeitDialog(
     var fett by remember { mutableStateOf(fettAlt) }
     var kh by remember { mutableStateOf(khAlt) }
     var naehrOffen by remember { mutableStateOf(eiweissAlt.isNotEmpty() || fettAlt.isNotEmpty() || khAlt.isNotEmpty()) }
+    // Art der Mahlzeit (freiwillig); beim Ändern wird sie nur gesendet, wenn sie geändert wurde.
+    var art by remember { mutableStateOf(vorhanden?.mealType) }
     var rechner by remember { mutableStateOf(false) }
     var vorbelegung by remember { mutableStateOf<FoodSuggestion?>(null) }
     var vorlagenWahl by remember { mutableStateOf(false) }
@@ -304,6 +308,7 @@ private fun MahlzeitDialog(
                     )
                     Dezimalfeld(portionen, { portionen = it }, "Portionen", Modifier.weight(0.7f))
                 }
+                Wahl("Art der Mahlzeit (optional)", MealType.alle, art) { art = it }
                 OutlinedButton(onClick = { vorbelegung = null; rechner = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Portion ausrechnen (Angabe je 100 g)")
                 }
@@ -340,6 +345,7 @@ private fun MahlzeitDialog(
                         if (fett != fettAlt) patch.fatG(f?.let(Portionsrechner::text))
                         if (kh != khAlt) patch.carbsG(c?.let(Portionsrechner::text))
                     }
+                    if (neu) art?.let { patch.mealType(it) } else if (art != vorhanden?.mealType) patch.mealType(art)
                     onSave(patch)
                 }
             }) { Text("Speichern") }

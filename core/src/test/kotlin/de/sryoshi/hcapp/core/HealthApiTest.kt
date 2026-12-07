@@ -268,4 +268,50 @@ class HealthApiTest {
         assertTrue("offset=0" in server.takeRequest().path!!)
         assertTrue("offset=200" in server.takeRequest().path!!)
     }
+
+    @Test
+    fun `Art der Mahlzeit lesen und senden`() = runTest {
+        server.enqueue(json("""{"date":"2026-12-07","entries":[
+            {"id":1,"date":"2026-12-07","title":"Müsli","kcal_per_serving":300,"meal_type":"breakfast"},
+            {"id":2,"date":"2026-12-07","title":"Apfel","kcal_per_serving":80,"meal_type":null},
+            {"id":3,"date":"2026-12-07","title":"X","kcal_per_serving":10}]}"""))
+        val tag = client.calorieDay("2026-12-07")
+        assertEquals("breakfast", tag.entries[0].mealType)
+        assertNull(tag.entries[1].mealType)
+        assertNull(tag.entries[2].mealType)
+        assertEquals("Frühstück", MealType.label("breakfast"))
+        assertNull(MealType.label(null))
+        assertEquals("brunch", MealType.label("brunch"))
+        server.takeRequest()
+
+        server.enqueue(json("""{"id":9,"date":"2026-12-07","title":"T","kcal_per_serving":1}""", 201))
+        client.addCalorieEntry("2026-12-07", CalorieEntryPatch().title("T").kcalPerServing(1).mealType("lunch"))
+        assertEquals("lunch", body(server.takeRequest())["meal_type"]!!.jsonPrimitive.content)
+
+        server.enqueue(json("""{"id":9,"date":"2026-12-07","title":"T","kcal_per_serving":1}"""))
+        client.updateCalorieEntry(9, CalorieEntryPatch().mealType(null))
+        val b = body(server.takeRequest())
+        assertEquals(setOf("meal_type"), b.keys)
+        assertTrue(b["meal_type"] is JsonNull, "null entfernt die Art")
+    }
+
+    @Test
+    fun `Mahlzeit kopieren ueber den Server`() = runTest {
+        server.enqueue(json("""{"id":20,"date":"2026-12-08","title":"Müsli","kcal_per_serving":300,"meal_type":"breakfast"}""", 201))
+        val k = client.copyCalorieEntry(1, "2026-12-08")
+        val r = server.takeRequest()
+        assertEquals("POST /api/v1/health/calorie-entries/1/copy/", "${r.method} ${r.path}")
+        assertEquals(setOf("date"), body(r).keys)
+        assertEquals("breakfast", k.mealType)
+
+        server.enqueue(json("""{"id":21,"date":"2026-12-08","title":"Müsli","kcal_per_serving":300}""", 201))
+        client.copyCalorieEntry(1, "2026-12-08", "2")
+        assertEquals("2", body(server.takeRequest())["servings"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `Kopieren auf aelterer Instanz meldet fehlende API`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("<html>"))
+        assertEquals(ApiException.NO_API, assertFailsWith<ApiException> { client.copyCalorieEntry(1, "2026-12-08") }.code)
+    }
 }

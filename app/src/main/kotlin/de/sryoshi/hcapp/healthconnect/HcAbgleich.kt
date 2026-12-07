@@ -329,6 +329,23 @@ class HcAbgleich(
         return meldungen
     }
 
+    private fun hcMahlzeit(art: String?): Int = when (art) {
+        "breakfast" -> NutritionRecord.MEAL_TYPE_BREAKFAST
+        "lunch" -> NutritionRecord.MEAL_TYPE_LUNCH
+        "dinner" -> NutritionRecord.MEAL_TYPE_DINNER
+        "snack" -> NutritionRecord.MEAL_TYPE_SNACK
+        else -> NutritionRecord.MEAL_TYPE_UNKNOWN
+    }
+
+    /** Art der Mahlzeit in HomeCenter; Health Connect kennt „unbekannt“, das bleibt ohne Angabe. */
+    private fun artVon(typ: Int): String? = when (typ) {
+        NutritionRecord.MEAL_TYPE_BREAKFAST -> "breakfast"
+        NutritionRecord.MEAL_TYPE_LUNCH -> "lunch"
+        NutritionRecord.MEAL_TYPE_DINNER -> "dinner"
+        NutritionRecord.MEAL_TYPE_SNACK -> "snack"
+        else -> null
+    }
+
     // ── Ernährung ───────────────────────────────────────────────────────
 
     private suspend fun ernaehrung(vonTag: LocalDate, heute: LocalDate): List<String> {
@@ -349,15 +366,23 @@ class HcAbgleich(
             for (datum in tage) {
                 val tag = runCatching { LocalDate.parse(datum) }.getOrNull() ?: continue
                 for (e in api.calorieDay(datum).entries) {
-                    val hash = "${e.title}|${e.kcalPerServing}|${e.servings}|${e.proteinG}|${e.fatG}|${e.carbsG}"
+                    val hash = "${e.title}|${e.kcalPerServing}|${e.servings}|${e.proteinG}|${e.fatG}|${e.carbsG}|${e.mealType}"
                     if (einstellungen.exportHash("n:${e.id}") == hash) continue
-                    val start = tag.atTime(LocalTime.NOON).atZone(zone).toInstant()
+                    // Die Art der Mahlzeit bestimmt die Uhrzeit (HomeCenter kennt keine); ohne Angabe 12:00 Uhr.
+                    val uhrzeit = when (e.mealType) {
+                        "breakfast" -> LocalTime.of(8, 0)
+                        "lunch" -> LocalTime.of(12, 30)
+                        "dinner" -> LocalTime.of(18, 30)
+                        "snack" -> LocalTime.of(15, 30)
+                        else -> LocalTime.NOON
+                    }
+                    val start = tag.atTime(uhrzeit).atZone(zone).toInstant()
                     val ende = start.plus(Duration.ofMinutes(1))
                     val portionen = e.servings.toDoubleOrNull() ?: 1.0
                     fun gramm(wert: String?) = wert?.toDoubleOrNull()?.let { Mass.grams(it * portionen) }
                     zuSchreiben += NutritionRecord(
                         startTime = start, startZoneOffset = versatz(start), endTime = ende, endZoneOffset = versatz(ende),
-                        metadata = metadata(kennung("n", e.id)), name = e.title,
+                        metadata = metadata(kennung("n", e.id)), name = e.title, mealType = hcMahlzeit(e.mealType),
                         energy = Energy.kilocalories(e.totalKcal.toDouble()),
                         protein = if (e.hasNutrients) gramm(e.proteinG) else null,
                         totalFat = if (e.hasNutrients) gramm(e.fatG) else null,
@@ -382,8 +407,10 @@ class HcAbgleich(
                 val kcal = n.energy?.inKilocalories?.roundToInt() ?: continue
                 if (kcal <= 0 || kcal > 20000) continue
                 val tag = lokalerTag(n.startTime)
+                val art = artVon(n.mealType)
                 val patch = CalorieEntryPatch().title((n.name?.takeIf { it.isNotBlank() } ?: "Mahlzeit (${quelle(n.metadata.dataOrigin.packageName)})").take(150))
                     .kcalPerServing(kcal).servings("1")
+                art?.let { patch.mealType(it) }
                 val eiweiss = n.protein?.inGrams
                 val fett = n.totalFat?.inGrams
                 // Eiweiß und Fett gelten nur zusammen (sonst zählt der Eintrag nicht als bewertet).

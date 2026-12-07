@@ -671,12 +671,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         kalorienTag = api.calorieDay(s.date)
     }
 
-    /** Dupliziert die Mahlzeit auf [datum] (`JJJJ-MM-TT`): Titel, kcal, Portionen und Nährwerte, soweit vorhanden. */
+    /**
+     * Dupliziert die Mahlzeit auf [datum] (`JJJJ-MM-TT`). Der Server kopiert mit Art der Mahlzeit und Nährwerten; eine ältere Instanz
+     * ohne diesen Endpunkt bekommt einen neuen Eintrag mit denselben Angaben.
+     */
     fun copyCalorieEntry(s: Screen.HealthDay, e: de.sryoshi.hcapp.core.CalorieEntry, datum: String) = run(s.instance) {
         val api = client(s.instance)
-        val patch = CalorieEntryPatch().title(e.title).kcalPerServing(e.kcalPerServing).servings(e.servings)
-        if (e.hasNutrients) patch.proteinG(e.proteinG).fatG(e.fatG).carbsG(e.carbsG)
-        api.addCalorieEntry(datum, patch)
+        try {
+            api.copyCalorieEntry(e.id, datum)
+        } catch (fehler: ApiException) {
+            if (fehler.code != ApiException.NO_API) throw fehler
+            val patch = CalorieEntryPatch().title(e.title).kcalPerServing(e.kcalPerServing).servings(e.servings)
+            if (e.hasNutrients) patch.proteinG(e.proteinG).fatG(e.fatG).carbsG(e.carbsG)
+            e.mealType?.let { patch.mealType(it) }
+            api.addCalorieEntry(datum, patch)
+        }
         kalorienTag = api.calorieDay(s.date)
         info = if (datum == s.date) "Mahlzeit dupliziert." else "Kopiert auf ${de.sryoshi.hcapp.core.Datum.anzeige(datum)}."
     }
