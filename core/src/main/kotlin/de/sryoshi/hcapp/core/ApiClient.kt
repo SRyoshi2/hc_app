@@ -669,6 +669,49 @@ class ApiClient(
 
     suspend fun searchPlaces(q: String): List<OrtTreffer> = get<OrtSuche>("xplorer/places/search/", "q" to q).results
 
+    // KI für Xplorer: erst die Vorschau (was gesendet wird), dann nach Bestätigung die Anfrage
+
+    private fun wunschQuery(wish: String) = if (wish.isBlank()) emptyArray<Pair<String, String>>() else arrayOf("wish" to wish.trim())
+
+    private fun bestaetigt(wish: String = ""): JsonObject =
+        JsonObject(buildMap { put("confirmed", JsonPrimitive(true)); if (wish.isNotBlank()) put("wish", JsonPrimitive(wish.trim())) })
+
+    suspend fun packAiPreview(key: String, wish: String = ""): String =
+        get<KiVorschau>("xplorer/trips/$key/packing/ai/", *wunschQuery(wish)).requestPreview.text
+
+    suspend fun packAi(key: String, wish: String = ""): List<PackVorschlag> =
+        post<PackVorschlaege>("xplorer/trips/$key/packing/ai/", bestaetigt(wish)).suggestions
+
+    suspend fun packAiAdopt(key: String, items: List<PackVorschlag>): KiUebernommen =
+        post("xplorer/trips/$key/packing/ai/adopt/", JsonObject(mapOf("items" to JsonArray(items.map {
+            JsonObject(mapOf("name" to JsonPrimitive(it.name), "quantity" to JsonPrimitive(it.quantity), "category" to JsonPrimitive(it.category)))
+        }))))
+
+    suspend fun ideaAiPreview(key: String, wish: String = ""): String =
+        get<KiVorschau>("xplorer/trips/$key/ideas/ai/", *wunschQuery(wish)).requestPreview.text
+
+    suspend fun ideaAi(key: String, wish: String = ""): List<IdeeVorschlag> =
+        post<IdeeVorschlaege>("xplorer/trips/$key/ideas/ai/", bestaetigt(wish)).suggestions
+
+    suspend fun ideaAiAdopt(key: String, ideen: List<IdeeVorschlag>): KiUebernommen =
+        post("xplorer/trips/$key/ideas/ai/adopt/", JsonObject(mapOf("ideas" to JsonArray(ideen.map {
+            JsonObject(mapOf("title" to JsonPrimitive(it.title), "kind" to JsonPrimitive(it.kind), "place" to JsonPrimitive(it.place), "note" to JsonPrimitive(it.note)))
+        }))))
+
+    suspend fun destinationAiPreview(key: String): String = get<KiVorschau>("xplorer/destinations/$key/ai-summary/").requestPreview.text
+
+    suspend fun destinationAi(key: String): String =
+        post<JsonObject>("xplorer/destinations/$key/ai-summary/", bestaetigt())["summary"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    suspend fun destinationAiToNote(key: String, summary: String) {
+        ausfuehren(anfrage("POST", "xplorer/destinations/$key/ai-summary/to-note/", obj("summary" to summary)))
+    }
+
+    suspend fun tourAiPreview(key: String): String = get<KiVorschau>("xplorer/tours/$key/ai-assessment/").requestPreview.text
+
+    suspend fun tourAi(key: String): String =
+        post<JsonObject>("xplorer/tours/$key/ai-assessment/", bestaetigt())["assessment"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
     private suspend fun herunterladen(pfad: String): ByteArray = withContext(Dispatchers.IO) {
         val request = anfrage("GET", pfad, null).newBuilder().removeHeader("Accept").build()
         try {

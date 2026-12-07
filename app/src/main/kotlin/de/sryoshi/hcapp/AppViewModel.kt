@@ -156,10 +156,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Kurze Rückmeldung nach einer Aktion (wird als Hinweis eingeblendet und danach verworfen). */
     var info by mutableStateOf<String?>(null)
-        private set
+        internal set
     fun clearInfo() { info = null }
     var error by mutableStateOf<String?>(null)
-        private set
+        internal set
 
     var lists by mutableStateOf<List<ShoppingList>>(emptyList())
         private set
@@ -280,7 +280,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var tourDetail by mutableStateOf<Tour?>(null)
         private set
     var offlinePlan by mutableStateOf<OfflinePlan?>(null)
-        private set
+        internal set
     /** Offline-Kartenausschnitte dieser Wanderung (Dateien); wird beim Laden und nach dem Herunterladen neu gelesen. */
     var offlineDateien by mutableStateOf<List<java.io.File>>(emptyList())
         private set

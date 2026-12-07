@@ -196,6 +196,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     var training by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     var wetterOffen by remember { mutableStateOf(false) }
+    var kiOffen by remember { mutableStateOf(false) }
     val exportieren = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri -> if (uri != null) vm.exportTourGpx(s, uri) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -314,6 +315,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             OutlinedButton(onClick = { offline = true }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.offlineDateien.isEmpty()) "Karte für unterwegs laden (offline)" else "Offline-Karte aktualisieren (${vm.offlineDateien.size} gespeichert)")
             }
+            OutlinedButton(onClick = { kiOffen = true }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) { Text("KI-Einschätzung der Wanderung") }
             OutlinedButton(onClick = { wetterOffen = true; vm.loadTourWeather(s, t.date, null) }, modifier = Modifier.fillMaxWidth()) { Text("Wetter und Wanderampel") }
             OutlinedButton(onClick = { exportieren.launch("${t.title.ifBlank { "wanderung" }}.gpx") }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) { Text("Als GPX speichern") }
             OutlinedButton(onClick = { training = true }, enabled = (t.stats.distanceM ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()) { Text("Als Training an Health senden") }
@@ -343,6 +345,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             dismissButton = { TextButton(onClick = { punktName = false }) { Text("Abbrechen") } },
         )
     }
+    if (kiOffen) KiTourDialog(vm, s, onClose = { kiOffen = false })
     if (wetterOffen) TourWetterDialog(vm, onClose = { wetterOffen = false })
     if (offline) OfflineDialog(vm, s, onClose = { offline = false; vm.clearOfflinePlan() })
 }

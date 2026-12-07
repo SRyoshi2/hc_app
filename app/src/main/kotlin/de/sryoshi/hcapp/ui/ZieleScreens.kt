@@ -82,6 +82,8 @@ fun XplorerZieleScreen(vm: AppViewModel, s: Screen.XplorerZiele) {
 private fun ZielDialog(vm: AppViewModel, s: Screen.XplorerZiele, z: ReisezielDetail) {
     var notiz by remember(z.key) { mutableStateOf(z.note) }
     var loeschen by remember { mutableStateOf(false) }
+    var ki by remember { mutableStateOf(false) }
+    if (ki) KiZielDialog(vm, s, z.key, onClose = { ki = false })
     FormDialog(z.name, okText = "Schließen", onOk = { vm.closeZiel() }, onCancel = { vm.closeZiel() }, onLoeschen = { loeschen = true }) {
         z.messages.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         if (z.wasThere) Text("Du warst schon dort.", style = MaterialTheme.typography.bodySmall)
@@ -101,6 +103,7 @@ private fun ZielDialog(vm: AppViewModel, s: Screen.XplorerZiele, z: ReisezielDet
             OutlinedButton(onClick = { vm.refreshZiel(s, z.key) }) { Text("Steckbrief neu laden") }
         }
         OutlinedButton(onClick = { vm.zielKlima(s, z.key) }) { Text("Klima laden") }
+        OutlinedButton(onClick = { ki = true }, enabled = z.facts.travelText != null) { Text("KI-Zusammenfassung des Reisetexts") }
     }
     if (loeschen) Bestaetigen("Reiseziel „${z.name}“ mit Notiz löschen?", onJa = { loeschen = false; vm.deleteZiel(s, z.key) }, onNein = { loeschen = false })
 }

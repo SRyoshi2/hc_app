@@ -634,3 +634,26 @@ data class TourWetter(
     val daylight: TourLicht? = null,
     val attribution: String? = null,
 )
+
+// ── KI (jede Anfrage braucht die Bestätigung des Nutzers, `confirmed: true`) ─
+
+@Serializable
+data class KiVorschauText(val text: String = "")
+
+@Serializable
+data class KiVorschau(@SerialName("request_preview") val requestPreview: KiVorschauText = KiVorschauText())
+
+@Serializable
+data class PackVorschlag(val name: String, val quantity: Int = 1, val category: String = "other")
+
+@Serializable
+data class PackVorschlaege(val suggestions: List<PackVorschlag> = emptyList())
+
+@Serializable
+data class IdeeVorschlag(val title: String, val kind: String = "sight", val place: String = "", val note: String = "")
+
+@Serializable
+data class IdeeVorschlaege(val suggestions: List<IdeeVorschlag> = emptyList())
+
+@Serializable
+data class KiUebernommen(val created: kotlinx.serialization.json.JsonElement? = null, val skipped: Int = 0, @SerialName("already_there") val alreadyThere: Int = 0, val truncated: Boolean = false)

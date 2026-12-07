@@ -253,12 +253,14 @@ private fun PackenTab(vm: AppViewModel, s: Screen.XplorerReise, r: Reise) {
     var vorlagenOffen by remember { mutableStateOf(false) }
     var speichern by remember { mutableStateOf(false) }
     var nurFehlend by remember { mutableStateOf(false) }
+    var ki by remember { mutableStateOf(false) }
     if (p == null) { Text("Wird geladen …", color = Hc.farben.muted); return }
     Text("${p.progress.packed} von ${p.progress.total} gepackt", style = MaterialTheme.typography.titleMedium)
     LinearProgressIndicator(progress = { p.progress.percent / 100f }, Modifier.fillMaxWidth())
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (r.canEdit) Button(onClick = { neu = true }, enabled = p.items.size < p.limit) { Text("Stück hinzufügen") }
         if (r.canEdit) OutlinedButton(onClick = { vorlagenOffen = true }) { Text("Vorlage anwenden") }
+        if (r.canEdit) OutlinedButton(onClick = { ki = true }) { Text("KI-Vorschläge") }
         if (r.canEdit) OutlinedButton(onClick = { vm.packWeather(s) }, enabled = !vm.busy) { Text("Nach Wetter ergänzen") }
         if (r.canEdit) OutlinedButton(onClick = { speichern = true }, enabled = p.items.isNotEmpty()) { Text("Als Vorlage speichern") }
         FilterChip(nurFehlend, { nurFehlend = !nurFehlend }, label = { Text("Nur „fehlt noch“") })
@@ -280,6 +282,7 @@ private fun PackenTab(vm: AppViewModel, s: Screen.XplorerReise, r: Reise) {
             }
         }
     }
+    if (ki) KiPackDialog(vm, s, onClose = { ki = false })
     if (neu) PackDialog(vm, null, onSave = { neu = false; vm.addPackItem(s, it) }, onCancel = { neu = false })
     dialog?.let { st ->
         PackDialog(vm, st, onSave = { dialog = null; vm.updatePackItem(s, st.id, it) }, onCancel = { dialog = null }, onLoeschen = { dialog = null; vm.deletePackItem(s, st.id) },
@@ -332,8 +335,13 @@ private fun IdeenTab(vm: AppViewModel, s: Screen.XplorerReise, r: Reise) {
     var neu by remember { mutableStateOf(false) }
     var bearbeiten by remember { mutableStateOf<Idee?>(null) }
     var uebernehmen by remember { mutableStateOf<Idee?>(null) }
+    var ki by remember { mutableStateOf(false) }
     if (ideen == null) { Text("Wird geladen …", color = Hc.farben.muted); return }
-    if (r.canEdit) Button(onClick = { neu = true }, enabled = ideen.count < ideen.limit) { Text("Idee hinzufügen") }
+    if (r.canEdit) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { neu = true }, enabled = ideen.count < ideen.limit) { Text("Idee hinzufügen") }
+        OutlinedButton(onClick = { ki = true }) { Text("KI-Ideen") }
+    }
+    if (ki) KiIdeenDialog(vm, s, onClose = { ki = false })
     if (ideen.results.isEmpty()) Text("Noch keine Ideen. Sammle Vorschläge und stimmt gemeinsam ab.", color = Hc.farben.muted)
     ideen.results.forEach { i ->
         HcKarte(Modifier.fillMaxWidth()) {
