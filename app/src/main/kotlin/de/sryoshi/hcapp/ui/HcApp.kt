@@ -132,6 +132,9 @@ fun HcApp(vm: AppViewModel) {
         is Screen.DownloadDetail -> s.title
         is Screen.Tasks -> "Aufgaben"
         is Screen.HealthConnect -> "Health Connect"
+        is Screen.XplorerTouren -> "Xplorer"
+        is Screen.XplorerTour -> s.title
+        is Screen.XplorerNavi -> "Wander-Navi"
     }
     val welt = s.welt()
     val (kopfFarbe, kopfText) = Hc.farben.kopf(welt)
@@ -206,6 +209,9 @@ fun HcApp(vm: AppViewModel) {
                 is Screen.DownloadDetail -> DownloadDetailScreen(vm, s)
                 is Screen.Tasks -> TasksScreen(vm, s)
                 is Screen.HealthConnect -> HealthConnectScreen(vm, s)
+                is Screen.XplorerTouren -> XplorerTourenScreen(vm, s)
+                is Screen.XplorerTour -> XplorerTourScreen(vm, s)
+                is Screen.XplorerNavi -> XplorerNaviScreen(vm, s)
             }
             if (vm.busy) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(8.dp))
         }
@@ -367,7 +373,7 @@ private class AppEintrag(
 )
 
 /** Die Bereiche des App-Centers in der Reihenfolge des Webs (nur die, in denen die App Apps hat). */
-private val BEREICHE = listOf("Alltag & Organisation", "Küche & Einkauf", "Gesundheit", "Finanzen & Verträge", "Produktivität")
+private val BEREICHE = listOf("Alltag & Organisation", "Küche & Einkauf", "Gesundheit", "Finanzen & Verträge", "Produktivität", "Freizeit")
 
 private val APPS = listOf(
     AppEintrag(AppKey.TASKS, "Aufgaben", "Aufgaben", "Alltag & Organisation", R.drawable.app_aufgaben, true) { Screen.Tasks(it.instance, it.me) },
@@ -376,6 +382,7 @@ private val APPS = listOf(
     AppEintrag(AppKey.HEALTH, "Health", "Health", "Gesundheit", R.drawable.app_health, true) { Screen.Health(it.instance, it.me) },
     AppEintrag(AppKey.OWEME, "OweMe", "OweMe", "Finanzen & Verträge", R.drawable.app_oweme, true) { Screen.OweMeUebersicht(it.instance, it.me) },
     AppEintrag(AppKey.DOWNLOADS, "Download Center", "Download Center", "Produktivität", R.drawable.app_downloads, true) { Screen.Downloads(it.instance, it.me) },
+    AppEintrag(AppKey.XPLORER, "Xplorer", "Xplorer", "Freizeit", R.drawable.app_xplorer, true) { Screen.XplorerTouren(it.instance, it.me) },
 )
 
 /**

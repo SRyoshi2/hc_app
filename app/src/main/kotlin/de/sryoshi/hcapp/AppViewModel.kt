@@ -17,6 +17,9 @@ import de.sryoshi.hcapp.core.InstanceUrl
 import de.sryoshi.hcapp.core.InvalidInstanceUrl
 import de.sryoshi.hcapp.core.ItemInput
 import de.sryoshi.hcapp.core.WeightEntry
+import de.sryoshi.hcapp.core.OfflinePlan
+import de.sryoshi.hcapp.core.Tour
+import de.sryoshi.hcapp.core.TourPatch
 import de.sryoshi.hcapp.core.Task
 import de.sryoshi.hcapp.core.TaskPage
 import de.sryoshi.hcapp.core.TaskPatch
@@ -122,6 +125,10 @@ sealed interface Screen {
     /** Aufgaben; die Ansicht (`mine`, `assigned`, `archive`) und die Filter hält der ViewModel. */
     data class Tasks(val instance: Instance, val me: Me) : Screen
     data class HealthConnect(val instance: Instance, val me: Me) : Screen
+    data class XplorerTouren(val instance: Instance, val me: Me) : Screen
+    data class XplorerTour(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
+    /** Wander-Navi; [key] `null` = nur aufzeichnen (ohne Route). */
+    data class XplorerNavi(val instance: Instance, val me: Me, val key: String?, val title: String) : Screen
     data class DownloadDetail(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
     /** [source] ist `tracker` oder `plan`. */
     data class HealthTraffic(val instance: Instance, val me: Me, val week: String, val source: String) : Screen
@@ -263,6 +270,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var hcBericht by mutableStateOf<String?>(null)
         private set
 
+    var touren by mutableStateOf<List<Tour>>(emptyList())
+        private set
+    var tourStatus by mutableStateOf("")
+        private set
+    var tourDetail by mutableStateOf<Tour?>(null)
+        private set
+    var offlinePlan by mutableStateOf<OfflinePlan?>(null)
+        private set
+    /** Offline-Kartenausschnitte dieser Wanderung (Dateien); wird beim Laden und nach dem Herunterladen neu gelesen. */
+    var offlineDateien by mutableStateOf<List<java.io.File>>(emptyList())
+        private set
+
     var oweMe by mutableStateOf<OweMeOverview?>(null)
         private set
     var konto by mutableStateOf<OweMeAccountDetail?>(null)
@@ -302,6 +321,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.Downloads -> Screen.Home(s.instance, s.me)
                 is Screen.Tasks -> Screen.Home(s.instance, s.me)
                 is Screen.HealthConnect -> Screen.Health(s.instance, s.me)
+                is Screen.XplorerTouren -> Screen.Home(s.instance, s.me)
+                is Screen.XplorerTour -> Screen.XplorerTouren(s.instance, s.me)
+                is Screen.XplorerNavi -> if (s.key != null) Screen.XplorerTour(s.instance, s.me, s.key, s.title) else Screen.XplorerTouren(s.instance, s.me)
                 is Screen.DownloadDetail -> Screen.Downloads(s.instance, s.me)
                 is Screen.OweMeUebersicht -> Screen.Home(s.instance, s.me)
                 is Screen.OweMeKonto -> Screen.OweMeUebersicht(s.instance, s.me)
@@ -1291,6 +1313,102 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         einstellungen.letzterAbgleich = System.currentTimeMillis()
         einstellungen.letzterBericht = kopf + bericht.text
         hcBericht = kopf + bericht.text
+    }
+
+    // ── Xplorer: Wanderungen ────────────────────────────────────────────
+
+    /** Ein Client für die Kartenkacheln der Instanz (mit Anmeldung). */
+    fun kartenClient(instance: Instance): ApiClient = client(instance)
+
+    fun loadTours(s: Screen.XplorerTouren) = run(s.instance) { touren = client(s.instance).tours(tourStatus).results }
+
+    fun filterTours(s: Screen.XplorerTouren, status: String) {
+        tourStatus = status
+        loadTours(s)
+    }
+
+    private fun offlineVerzeichnis() = java.io.File(getApplication<Application>().filesDir, "xplorer_offline").also { it.mkdirs() }
+
+    private fun offlineLesen(key: String) {
+        offlineDateien = offlineVerzeichnis().listFiles { f -> f.name.endsWith("_$key.zip") }.orEmpty().toList()
+    }
+
+    fun loadTour(s: Screen.XplorerTour) {
+        if (tourDetail?.key != s.key) tourDetail = null
+        offlineLesen(s.key)
+        run(s.instance) { tourDetail = client(s.instance).tour(s.key) }
+    }
+
+    /** Öffnet ohne Netz: nur die Offline-Dateien neu lesen (für das Wander-Navi). */
+    fun loadTourFuerNavi(s: Screen.XplorerNavi) {
+        val key = s.key ?: return
+        offlineLesen(key)
+        if (tourDetail?.key == key) return
+        run(s.instance) { tourDetail = client(s.instance).tour(key) }
+    }
+
+    fun updateTour(s: Screen.XplorerTour, patch: TourPatch) = run(s.instance) { tourDetail = client(s.instance).updateTour(s.key, patch) }
+
+    fun deleteTour(s: Screen.XplorerTour) = run(s.instance) {
+        client(s.instance).deleteTour(s.key)
+        tourDetail = null
+        screen = Screen.XplorerTouren(s.instance, s.me)
+    }
+
+    /** Legt aus einer gewählten GPX-Datei eine neue Wanderung an und öffnet sie. */
+    fun importGpx(s: Screen.XplorerTouren, uri: android.net.Uri) = run(s.instance) {
+        val datei = DateiHelfer.lesen(getApplication<Application>(), uri)
+        val tour = client(s.instance).importGpx(String(datei.bytes, Charsets.UTF_8), datei.name)
+        tourDetail = tour
+        info = "Wanderung „${tour.title}“ angelegt."
+        screen = Screen.XplorerTour(s.instance, s.me, tour.key, tour.title)
+    }
+
+    /** Speichert den aufgezeichneten Weg als neue Wanderung und öffnet sie. */
+    fun saveRecording(s: Screen.XplorerNavi, name: String, gpx: String, status: String) = run(s.instance) {
+        val api = client(s.instance)
+        val neu = api.importGpx(gpx, "$name.gpx")
+        val tour = api.updateTour(neu.key, TourPatch().title(name.ifBlank { neu.title }).status(status).date(java.time.LocalDate.now().toString()))
+        tourDetail = tour
+        info = "Track als Wanderung gespeichert."
+        screen = Screen.XplorerTour(s.instance, s.me, tour.key, tour.title)
+    }
+
+    fun exportTourGpx(s: Screen.XplorerTour, ziel: android.net.Uri) = run(s.instance) {
+        val gpx = client(s.instance).tourGpx(s.key)
+        DateiHelfer.schreiben(getApplication<Application>(), ziel, gpx.toByteArray(Charsets.UTF_8))
+        info = "GPX gespeichert."
+    }
+
+    fun sendTourAsTraining(s: Screen.XplorerTour, datum: String, minuten: Int, intensitaet: String) = run(s.instance) {
+        val r = client(s.instance).sendTourAsTraining(s.key, datum, minuten, intensitaet)
+        info = if (r.created) "Als Training an Health gesendet." else "Für diesen Tag gab es die Einheit schon."
+    }
+
+    fun loadOfflinePlan(s: Screen.XplorerTour, quelle: String, zoomMin: Int, zoomMax: Int?) = run(s.instance) {
+        offlinePlan = client(s.instance).tourOfflinePlan(s.key, quelle, zoomMin, zoomMax)
+    }
+
+    fun clearOfflinePlan() { offlinePlan = null }
+
+    /** Lädt den Ausschnitt in eine Datei im App-Speicher (ein Ausschnitt je Quelle und Wanderung, der alte wird ersetzt). */
+    fun downloadOffline(s: Screen.XplorerTour, quelle: String, zoomMin: Int, zoomMax: Int) = run(s.instance) {
+        val ziel = java.io.File(offlineVerzeichnis(), "${quelle}_${s.key}.zip")
+        val temp = java.io.File(offlineVerzeichnis(), "${quelle}_${s.key}.zip.tmp")
+        try {
+            java.io.FileOutputStream(temp).use { client(s.instance).downloadTourOfflineMap(s.key, quelle, zoomMin, zoomMax, it) }
+            if (ziel.exists()) ziel.delete()
+            temp.renameTo(ziel)
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+        offlineLesen(s.key)
+        info = "Offline-Karte gespeichert (${ziel.length() / 1024} KB)."
+    }
+
+    fun deleteOffline(s: Screen.XplorerTour) {
+        offlineDateien.forEach { it.delete() }
+        offlineLesen(s.key)
     }
 
     fun clearFoods() {

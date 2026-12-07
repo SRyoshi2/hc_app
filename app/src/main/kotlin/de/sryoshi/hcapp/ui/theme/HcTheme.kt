@@ -59,7 +59,7 @@ private val KATEGORIEN_HELL = listOf<Long>(0xd97227, 0x3e86cc, 0xbe8b1e, 0xbc527
 private val KATEGORIEN_DUNKEL = listOf<Long>(0xe89a5c, 0x6fa9e0, 0xdcac4a, 0xdb829a, 0x58b6be, 0x8b9fe4, 0xa78bda, 0xe086b4, 0xa9ab5c).map(::c)
 
 /** Jede App hat ihr eigenes Farbset; die Bildschirme der Instanzverwaltung und der Startseite gehören zu HomeCenter (Graphit). */
-enum class Welt { HOMECENTER, EINKAUF, REZEPTE, OWEME, HEALTH, DOWNLOADS, AUFGABEN }
+enum class Welt { HOMECENTER, EINKAUF, REZEPTE, OWEME, HEALTH, DOWNLOADS, AUFGABEN, XPLORER }
 
 /** Alle Werte eines Sets in einem Aufruf, damit helle und dunkle Variante nebeneinander lesbar bleiben. */
 private fun farben(
@@ -121,6 +121,14 @@ fun hcFarben(welt: Welt, dunkel: Boolean): HcFarben = when (welt) {
     ) else farben(
         true, 0x150e0a, 0x211710, 0x2b1f16, 0xf6ebe3, 0xb7a091, 0x3b2b20,
         0xf09257, 0xf4a672, 0xf6b083, 0x3b2214, 0x2f1c11, 0xf6b083, 0x2a1205, alpha(0xf6b083, .14f),
+    )
+    // Xplorer (xplorer.css): Meerblau
+    Welt.XPLORER -> if (!dunkel) farben(
+        false, 0xf1f5f9, 0xffffff, 0xe8eff6, 0x14212b, 0x5a6b79, 0xd9e3ec,
+        0x1d6fa5, 0x175e8e, 0x175f8e, 0xdcebf6, 0xd3e4f2, 0x86b8dd, 0xffffff, alpha(0x1d6fa5, .14f),
+    ) else farben(
+        true, 0x0e151b, 0x16202a, 0x1e2a36, 0xe6eef5, 0x98a9b8, 0x2a3947,
+        0x79b4e0, 0x93c4e9, 0x9ccaec, 0x172e42, 0x15293a, 0x4a86b3, 0x0c1a24, alpha(0x9ccaec, .14f),
     )
     // Aufgaben (aufgaben.css): Tannengrün
     Welt.AUFGABEN -> if (!dunkel) farben(

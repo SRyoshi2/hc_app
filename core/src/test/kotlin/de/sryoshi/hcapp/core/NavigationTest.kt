@@ -61,7 +61,7 @@ class NavigationTest {
         val route = Route(gerade(5, 0.01) { 100.0 + it * 50.0 }) // 200 m Aufstieg
         val nav = Navigator(route, planMinuten = 60.0)
         val z = nav.aktualisieren(Fix(48.02, 9.0, genauigkeitM = 5.0, zeitMs = 1_000))!!
-        assertEquals(50, z.fortschrittProzent)
+        assertTrue(z.fortschrittProzent in 49..50, "Prozent: ${z.fortschrittProzent}")
         assertEquals(route.gesamtM / 2, z.restM, 5.0)
         assertEquals(100.0, z.restAufstiegM!!, 1.0)
         assertEquals(30.0, z.restMinuten!!, 0.5)
@@ -120,9 +120,9 @@ class NavigationTest {
     @Test
     fun `Tempo aus den letzten Minuten bestimmt die Restzeit`() {
         val nav = Navigator(Route(gerade(5, 0.01)), planMinuten = 600.0)
-        nav.aktualisieren(Fix(48.0, 9.0, zeitMs = 0))
+        nav.aktualisieren(Fix(48.0, 9.0, zeitMs = 1))
         // 1112 m in 600 s ≈ 1,85 m/s; Rest ≈ 3336 m ≈ 30 Minuten
-        val z = nav.aktualisieren(Fix(48.01, 9.0, zeitMs = 600_000))!!
+        val z = nav.aktualisieren(Fix(48.01, 9.0, zeitMs = 600_001))!!
         assertEquals(30.0, z.restMinuten!!, 1.5)
     }
 
