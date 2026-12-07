@@ -450,6 +450,7 @@ private fun BudgetTab(vm: AppViewModel, s: Screen.XplorerReise, r: Reise) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KostenDialog(vm: AppViewModel, r: Reise, p: BudgetPosten?, onSave: (KostenPatch) -> Unit, onCancel: () -> Unit, onLoeschen: (() -> Unit)? = null) {
     var art by remember { mutableStateOf<String?>(null) }

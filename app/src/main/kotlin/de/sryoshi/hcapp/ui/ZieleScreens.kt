@@ -87,7 +87,7 @@ private fun ZielDialog(vm: AppViewModel, s: Screen.XplorerZiele, z: ReisezielDet
     FormDialog(z.name, okText = "Schließen", onOk = { vm.closeZiel() }, onCancel = { vm.closeZiel() }, onLoeschen = { loeschen = true }) {
         z.messages.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         if (z.wasThere) Text("Du warst schon dort.", style = MaterialTheme.typography.bodySmall)
-        fun zeile(titel: String, liste: List<String>) { if (liste.isNotEmpty()) Text("$titel: ${liste.joinToString(", ")}") }
+        @Composable fun zeile(titel: String, liste: List<String>) { if (liste.isNotEmpty()) Text("$titel: ${liste.joinToString(", ")}") }
         zeile("Hauptstadt", z.facts.capitals); zeile("Währung", z.facts.currencies); zeile("Sprachen", z.facts.languages)
         zeile("Zeitzonen", z.facts.timezones); zeile("Vorwahl", z.facts.callingCodes); zeile("Verkehr", z.facts.drivingSide)
         z.facts.exchangeRate?.let { k -> Text("Kurs: 1 € = ${k.perEuro?.let { "%.2f".format(it) } ?: "?"} ${k.currency}") }
