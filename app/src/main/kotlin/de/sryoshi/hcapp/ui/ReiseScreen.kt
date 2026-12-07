@@ -785,7 +785,7 @@ private fun LiveDialog(vm: AppViewModel, s: Screen.XplorerReise, onClose: () -> 
     var stunden by remember { mutableIntStateOf(2) }
     FormDialog("Live-Standort", okText = "Schließen", onOk = onClose, onCancel = onClose) {
         if (l == null) { Text("Wird geladen …"); return@FormDialog }
-        Text("Deine Position wird nur gemeldet, solange die App geöffnet ist und das Teilen läuft. Stoppen kannst du jederzeit.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
+        Text("Die Position wird im Hintergrund gemeldet (mit Benachrichtigung), auch bei gesperrtem Bildschirm. Stoppen kannst du jederzeit.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
         if (l.sharing) {
             Text("Du teilst deinen Standort" + (l.expiresAt?.let { " bis ${it.take(16).replace('T', ' ')}" } ?: "") + ".", fontWeight = FontWeight.Medium)
             Button(onClick = { vm.stopLive(s) }) { Text("Teilen beenden") }

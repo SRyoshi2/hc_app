@@ -66,6 +66,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <service
+            android:name=".navi.LiveDienst"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- Android 14 und neuer: „Nutzung der Berechtigungen ansehen“ in den Health-Connect-Einstellungen. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

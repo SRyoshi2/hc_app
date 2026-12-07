@@ -2,57 +2,44 @@ package de.sryoshi.hcapp.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import de.sryoshi.hcapp.AppViewModel
 import de.sryoshi.hcapp.Screen
-import de.sryoshi.hcapp.meldeLive
-import kotlinx.coroutines.launch
 
 private fun standortErlaubt(context: android.content.Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-/** Meldet die eigene Position (höchstens alle 45 Sekunden) an die Reise, solange [aktiv] ist und die App im Vordergrund läuft. */
+/**
+ * Startet den Hintergrunddienst [de.sryoshi.hcapp.navi.LiveDienst], solange das Teilen läuft (und fragt dafür die Rechte ab);
+ * beendet ihn, wenn das Teilen aus ist. Der Dienst läuft weiter, wenn der Dialog geschlossen oder die App verlassen wird.
+ */
 @Composable
 internal fun LivePositionsMelder(vm: AppViewModel, s: Screen.XplorerReise, aktiv: Boolean) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var erlaubt by remember { mutableStateOf(standortErlaubt(context)) }
     val anfordern = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { erlaubt = standortErlaubt(context) }
-    LaunchedEffect(aktiv) {
-        if (aktiv && !erlaubt) anfordern.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }
-    DisposableEffect(aktiv, erlaubt) {
-        if (!aktiv || !erlaubt) return@DisposableEffect onDispose { }
-        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager
-        var letzte = 0L
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                val jetzt = System.currentTimeMillis()
-                if (jetzt - letzte < 45_000L) return
-                letzte = jetzt
-                scope.launch { vm.meldeLive(s, location.latitude, location.longitude, if (location.hasAccuracy()) location.accuracy.toDouble() else null) }
+    val ende = vm.rz.live?.expiresAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+    LaunchedEffect(aktiv, erlaubt) {
+        if (!aktiv) {
+            de.sryoshi.hcapp.navi.LiveDienst.stoppen(context)
+        } else if (!erlaubt) {
+            val rechte = buildList {
+                add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             }
+            anfordern.launch(rechte.toTypedArray())
+        } else {
+            de.sryoshi.hcapp.navi.LiveDienst.starten(context, s.instance.id, s.key, s.title, ende)
         }
-        val anbieter = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        try {
-            anbieter.forEach { lm.requestLocationUpdates(it, 30_000L, 10f, listener, Looper.getMainLooper()) }
-        } catch (_: SecurityException) { }
-        onDispose { lm.removeUpdates(listener) }
     }
 }
