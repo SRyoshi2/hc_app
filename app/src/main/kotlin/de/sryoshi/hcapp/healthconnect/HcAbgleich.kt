@@ -6,6 +6,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.MealType
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.WeightRecord
@@ -330,19 +331,19 @@ class HcAbgleich(
     }
 
     private fun hcMahlzeit(art: String?): Int = when (art) {
-        "breakfast" -> NutritionRecord.MEAL_TYPE_BREAKFAST
-        "lunch" -> NutritionRecord.MEAL_TYPE_LUNCH
-        "dinner" -> NutritionRecord.MEAL_TYPE_DINNER
-        "snack" -> NutritionRecord.MEAL_TYPE_SNACK
-        else -> NutritionRecord.MEAL_TYPE_UNKNOWN
+        "breakfast" -> MealType.MEAL_TYPE_BREAKFAST
+        "lunch" -> MealType.MEAL_TYPE_LUNCH
+        "dinner" -> MealType.MEAL_TYPE_DINNER
+        "snack" -> MealType.MEAL_TYPE_SNACK
+        else -> MealType.MEAL_TYPE_UNKNOWN
     }
 
     /** Art der Mahlzeit in HomeCenter; Health Connect kennt „unbekannt“, das bleibt ohne Angabe. */
     private fun artVon(typ: Int): String? = when (typ) {
-        NutritionRecord.MEAL_TYPE_BREAKFAST -> "breakfast"
-        NutritionRecord.MEAL_TYPE_LUNCH -> "lunch"
-        NutritionRecord.MEAL_TYPE_DINNER -> "dinner"
-        NutritionRecord.MEAL_TYPE_SNACK -> "snack"
+        MealType.MEAL_TYPE_BREAKFAST -> "breakfast"
+        MealType.MEAL_TYPE_LUNCH -> "lunch"
+        MealType.MEAL_TYPE_DINNER -> "dinner"
+        MealType.MEAL_TYPE_SNACK -> "snack"
         else -> null
     }
 
