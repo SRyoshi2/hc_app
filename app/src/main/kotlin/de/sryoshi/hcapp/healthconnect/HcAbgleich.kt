@@ -71,11 +71,15 @@ class HcAbgleich(
     private val zone: ZoneId = ZoneId.systemDefault()
     private val eigenesPaket = appContext.packageName
 
-    suspend fun abgleichen(): HcBericht {
+    /**
+     * Gleicht ab. Ohne Angaben gilt der eingestellte Zeitraum bis heute; mit [von] und [bis] genau diese Tage (für einen einzelnen
+     * Tag beide gleich).
+     */
+    suspend fun abgleichen(von: LocalDate? = null, bis: LocalDate? = null): HcBericht {
         val gewaehrt = client.permissionController.getGrantedPermissions()
         val zeilen = mutableListOf<String>()
-        val heute = LocalDate.now(zone)
-        val vonTag = heute.minusDays(einstellungen.tage.toLong())
+        val heute = bis ?: LocalDate.now(zone)
+        val vonTag = von ?: heute.minusDays(einstellungen.tage.toLong())
 
         for (art in Art.entries) {
             if (!einstellungen.aktiv(art)) continue
@@ -126,6 +130,9 @@ class HcAbgleich(
 
     private fun anfang(tag: LocalDate): Instant = tag.atStartOfDay(zone).toInstant()
 
+    /** Ende des Tages (erster Moment des Folgetags): obere Grenze beim Lesen aus Health Connect. */
+    private fun ende(tag: LocalDate): Instant = tag.plusDays(1).atStartOfDay(zone).toInstant()
+
     private fun versatz(i: Instant): ZoneOffset = zone.rules.getOffset(i)
 
     private fun lokalerTag(i: Instant): LocalDate = i.atZone(zone).toLocalDate()
@@ -173,7 +180,7 @@ class HcAbgleich(
 
     private suspend fun gewicht(vonTag: LocalDate, heute: LocalDate): List<String> {
         val meldungen = mutableListOf<String>()
-        val hcEintraege = api.allWeights().filter { it.date >= vonTag.toString() }
+        val hcEintraege = api.allWeights().filter { it.date >= vonTag.toString() && it.date <= heute.toString() }
 
         if (einstellungen.exportieren(Art.GEWICHT)) {
             val zuSchreiben = mutableListOf<Record>()
@@ -197,7 +204,7 @@ class HcAbgleich(
 
         if (einstellungen.importieren(Art.GEWICHT)) {
             val von = anfang(vonTag)
-            val bis = Instant.now()
+            val bis = ende(heute)
             val gewichte = lesen<WeightRecord>(von, bis).filter(::fremd)
             val fett = lesen<BodyFatRecord>(von, bis).filter(::fremd)
             val vorhanden = hcEintraege.map { it.date }.toSet()
@@ -286,7 +293,7 @@ class HcAbgleich(
 
         if (einstellungen.importieren(Art.TRAINING)) {
             val darfStrecke = HealthPermission.getReadPermission(DistanceRecord::class) in gewaehrt
-            val sitzungen = lesen<ExerciseSessionRecord>(anfang(vonTag), Instant.now()).filter(::fremd)
+            val sitzungen = lesen<ExerciseSessionRecord>(anfang(vonTag), ende(heute)).filter(::fremd)
             var neu = 0
             val gemerkt = mutableListOf<String>()
             for (s in sitzungen.sortedBy { it.startTime }) {
@@ -365,7 +372,7 @@ class HcAbgleich(
         }
 
         if (einstellungen.importieren(Art.ERNAEHRUNG)) {
-            val eintraege = lesen<NutritionRecord>(anfang(vonTag), Instant.now()).filter(::fremd)
+            val eintraege = lesen<NutritionRecord>(anfang(vonTag), ende(heute)).filter(::fremd)
             var neu = 0
             val gemerkt = mutableListOf<String>()
             for (n in eintraege.sortedBy { it.startTime }) {

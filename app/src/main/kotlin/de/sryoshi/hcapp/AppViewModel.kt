@@ -1273,12 +1273,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ── Health Connect ──────────────────────────────────────────────────
 
     /** Gleicht für die eingeschalteten Datenarten und Richtungen mit Health Connect ab. */
-    fun hcAbgleichen(s: Screen.HealthConnect) = run(s.instance) {
+    fun hcAbgleichen(s: Screen.HealthConnect, tag: java.time.LocalDate? = null) = run(s.instance) {
         val einstellungen = de.sryoshi.hcapp.healthconnect.HcEinstellungen(getApplication<Application>(), s.instance.id)
-        val bericht = de.sryoshi.hcapp.healthconnect.HcAbgleich(getApplication<Application>(), client(s.instance), s.instance.id, einstellungen).abgleichen()
+        val bericht = de.sryoshi.hcapp.healthconnect.HcAbgleich(getApplication<Application>(), client(s.instance), s.instance.id, einstellungen)
+            .abgleichen(tag, tag)
+        // Beim Abgleich eines einzelnen Tages steht der Tag im Bericht.
+        val kopf = tag?.let { "Nur ${de.sryoshi.hcapp.core.Datum.anzeige(it.toString())}:\n" }.orEmpty()
         einstellungen.letzterAbgleich = System.currentTimeMillis()
-        einstellungen.letzterBericht = bericht.text
-        hcBericht = bericht.text
+        einstellungen.letzterBericht = kopf + bericht.text
+        hcBericht = kopf + bericht.text
     }
 
     fun clearFoods() {

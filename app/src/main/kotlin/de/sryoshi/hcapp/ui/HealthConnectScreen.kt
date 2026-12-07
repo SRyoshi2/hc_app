@@ -61,6 +61,8 @@ fun HealthConnectScreen(vm: AppViewModel, s: Screen.HealthConnect) {
     var tage by remember { mutableStateOf(einstellungen.tage) }
     var gewaehrt by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pruefen by remember { mutableStateOf(0) }
+    // Der Tag für „Nur diesen Tag abgleichen“ (Vorgabe heute)
+    var einTag by remember { mutableStateOf<String?>(java.time.LocalDate.now().toString()) }
 
     LaunchedEffect(verfuegbar, pruefen) {
         if (verfuegbar) gewaehrt = HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
@@ -163,6 +165,20 @@ fun HealthConnectScreen(vm: AppViewModel, s: Screen.HealthConnect) {
                     onClick = { vm.hcAbgleichen(s) },
                     enabled = !vm.busy && einstellungen.irgendetwasAktiv && !rechteFehlen, modifier = Modifier.fillMaxWidth(),
                 ) { Text("Jetzt abgleichen") }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Nur ein Tag", style = MaterialTheme.typography.labelLarge, color = Hc.farben.muted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val heute = java.time.LocalDate.now().toString()
+                        val gestern = java.time.LocalDate.now().minusDays(1).toString()
+                        FilterChip(einTag == heute, { einTag = heute }, label = { Text("Heute") })
+                        FilterChip(einTag == gestern, { einTag = gestern }, label = { Text("Gestern") })
+                    }
+                    DatumFeld("Tag", einTag, { if (it != null) einTag = it }, Modifier.fillMaxWidth())
+                    Button(
+                        onClick = { einTag?.let { vm.hcAbgleichen(s, java.time.LocalDate.parse(it)) } },
+                        enabled = !vm.busy && einTag != null && einstellungen.irgendetwasAktiv && !rechteFehlen, modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Nur diesen Tag abgleichen") }
+                }
                 OutlinedButton(
                     onClick = { try { context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) } catch (_: ActivityNotFoundException) { } },
                     modifier = Modifier.fillMaxWidth(),
