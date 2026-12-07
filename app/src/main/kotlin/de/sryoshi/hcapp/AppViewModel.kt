@@ -1349,6 +1349,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateTour(s: Screen.XplorerTour, patch: TourPatch) = run(s.instance) { tourDetail = client(s.instance).updateTour(s.key, patch) }
 
+    /** Speichert die bearbeiteten Wegpunkte; bei 409 (zwischenzeitlich geändert) wird neu geladen. Gibt true zurück, wenn gespeichert. */
+    fun saveTourPoints(s: Screen.XplorerTour, punkte: List<de.sryoshi.hcapp.core.TourPoint>, fertig: (Boolean) -> Unit) {
+        val rev = tourDetail?.revision ?: return
+        viewModelScope.launch {
+            busy = true; error = null
+            var ok = false
+            try {
+                tourDetail = client(s.instance).setTourPoints(s.key, rev, punkte)
+                info = "Wegpunkte gespeichert."
+                ok = true
+            } catch (e: ApiException) {
+                if (e.code == "conflict") {
+                    error = "Die Wanderung wurde zwischenzeitlich anderswo geändert. Sie wurde neu geladen; deine Änderungen sind noch auf dem Bildschirm."
+                    runCatching { tourDetail = client(s.instance).tour(s.key) }
+                } else error = text(e)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = text(e) }
+            busy = false
+            fertig(ok)
+        }
+    }
+
     fun deleteTour(s: Screen.XplorerTour) = run(s.instance) {
         client(s.instance).deleteTour(s.key)
         tourDetail = null

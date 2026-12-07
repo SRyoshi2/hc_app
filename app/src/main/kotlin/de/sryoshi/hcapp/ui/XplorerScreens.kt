@@ -178,6 +178,15 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     var profilIndex by remember { mutableStateOf<Int?>(null) }
 
     var bearbeiten by remember { mutableStateOf(false) }
+    // Wegpunkt-Editor
+    var editor by remember { mutableStateOf(false) }
+    val punkte = remember { androidx.compose.runtime.mutableStateListOf<de.sryoshi.hcapp.core.TourPoint>() }
+    val verlauf = remember { mutableListOf<List<de.sryoshi.hcapp.core.TourPoint>>() }
+    var sel by remember { mutableStateOf<Int?>(null) }
+    var verschieben by remember { mutableStateOf(false) }
+    var einfuegen by remember { mutableStateOf(false) }
+    var punktName by remember { mutableStateOf(false) }
+    fun merken() { verlauf.add(punkte.toList()); if (verlauf.size > 50) verlauf.removeAt(0) }
     var loeschen by remember { mutableStateOf(false) }
     var training by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
@@ -189,9 +198,62 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             wegpunkte = t?.points.orEmpty().filter { it.name.isNotBlank() }.map { RouteWegpunkt(it.latitude, it.longitude, it.name) },
             markierung = profilIndex?.let { i -> t?.profile?.getOrNull(i)?.let { p -> if (p.size >= 4 && p[2] != null && p[3] != null) GeoPunkt(p[2]!!, p[3]!!) else null } },
             nachNeuenKacheln = neueKachel,
+            bearbeitung = if (editor) punkte.map { GeoPunkt(it.latitude, it.longitude, it.elevation) } else null,
+            auswahl = sel,
+            onTipp = if (!editor) null else { geo, treffer ->
+                val i = sel
+                if (verschieben && i != null) {
+                    merken(); punkte[i] = punkte[i].copy(latitude = geo.lat, longitude = geo.lon, elevation = null); verschieben = false
+                } else if (treffer != null) {
+                    sel = if (sel == treffer) null else treffer
+                } else if (punkte.size < (t?.maxPoints ?: 500)) {
+                    merken()
+                    val neu = de.sryoshi.hcapp.core.TourPoint(geo.lat, geo.lon)
+                    if (einfuegen && i != null) { punkte.add(i + 1, neu); sel = i + 1 } else { punkte.add(neu); sel = punkte.size - 1 }
+                }
+            },
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ErrorText(vm)
+            if (editor && t != null) {
+                HcKarte(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Wegpunkte bearbeiten", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${punkte.size} von ${t.maxPoints} Punkten. Tippe auf die Karte, um einen Punkt am Ende anzufügen; tippe auf einen Punkt, um ihn auszuwählen. " +
+                                "Die Höhen und die Strecke berechnet HomeCenter beim Speichern (${if (t.routingService == "luftlinie") "Luftlinie" else "Wegeführung"}).",
+                            style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted,
+                        )
+                        val i = sel
+                        if (i != null && i in punkte.indices) {
+                            val p = punkte[i]
+                            Text("Punkt ${i + 1}" + (if (p.name.isNotBlank()) ": ${p.name}" else ""), fontWeight = FontWeight.SemiBold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(verschieben, { verschieben = !verschieben }, label = { Text(if (verschieben) "Tippe die neue Stelle" else "Verschieben") })
+                                FilterChip(einfuegen, { einfuegen = !einfuegen }, label = { Text("Neue Punkte danach einfügen") })
+                                FilterChip(p.routed, { merken(); punkte[i] = p.copy(routed = !p.routed) }, label = { Text(if (p.routed) "Folgt Wegen" else "Gerade Linie") })
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { punktName = true }) { Text("Name") }
+                                OutlinedButton(onClick = { merken(); punkte.removeAt(i); sel = null; verschieben = false }) { Text("Löschen") }
+                                OutlinedButton(onClick = { if (i > 0) { merken(); val x = punkte.removeAt(i); punkte.add(i - 1, x); sel = i - 1 } }, enabled = i > 0) { Text("Früher") }
+                                OutlinedButton(onClick = { if (i < punkte.size - 1) { merken(); val x = punkte.removeAt(i); punkte.add(i + 1, x); sel = i + 1 } }, enabled = i < punkte.size - 1) { Text("Später") }
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { verlauf.removeLastOrNull()?.let { punkte.clear(); punkte.addAll(it); sel = null } }, enabled = verlauf.isNotEmpty()) { Text("Rückgängig") }
+                            OutlinedButton(onClick = { merken(); punkte.clear(); sel = null }, enabled = punkte.isNotEmpty()) { Text("Alle entfernen") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { vm.saveTourPoints(s, punkte.toList()) { ok -> if (ok) { editor = false; sel = null; gezeigt = false } } },
+                                enabled = !vm.busy, modifier = Modifier.weight(1f),
+                            ) { Text("Speichern") }
+                            OutlinedButton(onClick = { editor = false; sel = null; verschieben = false }, modifier = Modifier.weight(1f)) { Text("Verwerfen") }
+                        }
+                    }
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(quelle == "opentopo", { quelle = "opentopo" }, label = { Text("Topografisch") })
                 FilterChip(quelle == "osm", { quelle = "osm" }, label = { Text("Straßenkarte") })
@@ -248,6 +310,12 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             }
             OutlinedButton(onClick = { exportieren.launch("${t.title.ifBlank { "wanderung" }}.gpx") }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) { Text("Als GPX speichern") }
             OutlinedButton(onClick = { training = true }, enabled = (t.stats.distanceM ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()) { Text("Als Training an Health senden") }
+            if (t.canEdit && !editor) {
+                Button(
+                    onClick = { punkte.clear(); punkte.addAll(t.points); verlauf.clear(); sel = null; editor = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (t.points.isEmpty()) "Strecke auf der Karte setzen" else "Wegpunkte auf der Karte bearbeiten") }
+            }
             if (t.isOwner) {
                 OutlinedButton(onClick = { bearbeiten = true }, modifier = Modifier.fillMaxWidth()) { Text("Angaben bearbeiten") }
                 TextButton(onClick = { loeschen = true }, modifier = Modifier.fillMaxWidth()) { Text("Wanderung löschen", color = MaterialTheme.colorScheme.error) }
@@ -259,6 +327,15 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     if (bearbeiten && tour != null) TourDialog(tour, onSave = { bearbeiten = false; vm.updateTour(s, it) }, onCancel = { bearbeiten = false })
     if (loeschen && tour != null) Bestaetigen("„${tour.title}“ mit allen Wegpunkten löschen?", onJa = { loeschen = false; vm.deleteTour(s) }, onNein = { loeschen = false })
     if (training && tour != null) TrainingDialog(tour, onOk = { d, m, i -> training = false; vm.sendTourAsTraining(s, d, m, i) }, onCancel = { training = false })
+    if (punktName && sel != null && sel!! in punkte.indices) {
+        var n by remember { mutableStateOf(punkte[sel!!].name) }
+        AlertDialog(
+            onDismissRequest = { punktName = false }, title = { Text("Name des Punkts") },
+            text = { OutlinedTextField(n, { n = it.take(80) }, singleLine = true, label = { Text("Name (leer = unbenannt)") }) },
+            confirmButton = { TextButton(onClick = { merken(); punkte[sel!!] = punkte[sel!!].copy(name = n.trim()); punktName = false }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { punktName = false }) { Text("Abbrechen") } },
+        )
+    }
     if (offline) OfflineDialog(vm, s, onClose = { offline = false; vm.clearOfflinePlan() })
 }
 

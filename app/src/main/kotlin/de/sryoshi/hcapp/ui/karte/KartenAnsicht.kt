@@ -100,8 +100,13 @@ fun KartenAnsicht(
     maxZoom: Int = if (quelle == "osm") 19 else 17,
     onBewegt: () -> Unit = {},
     nachNeuenKacheln: Int = 0,
+    bearbeitung: List<GeoPunkt>? = null,
+    auswahl: Int? = null,
+    onTipp: ((GeoPunkt, Int?) -> Unit)? = null,
 ) {
     val dichte = LocalDensity.current.density
+    val tippFn = androidx.compose.runtime.rememberUpdatedState(onTipp)
+    val bearbeitungJetzt = androidx.compose.runtime.rememberUpdatedState(bearbeitung)
     val linie = Hc.farben.app
     val rand = Color.White
     val tick = nachNeuenKacheln
@@ -132,7 +137,24 @@ fun KartenAnsicht(
                     }
                 }
                 .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { zustand.zoom = min(zustand.zoom + 1.0, (maxZoom + 2).toDouble()) })
+                    detectTapGestures(
+                        onDoubleTap = { zustand.zoom = min(zustand.zoom + 1.0, (maxZoom + 2).toDouble()) },
+                        onTap = { pos ->
+                            val f = tippFn.value ?: return@detectTapGestures
+                            val zk = zustand.zoom.roundToInt().coerceIn(2, maxZoom)
+                            val ts = 256f * dichte * 2.0.pow(zustand.zoom - zk).toFloat()
+                            val cx = Kachel.x(zustand.lon, zk); val cy = Kachel.y(zustand.lat, zk)
+                            val px = cx + (pos.x - size.width / 2f) / ts; val py = cy + (pos.y - size.height / 2f) / ts
+                            var treffer: Int? = null; var best = 28f * dichte
+                            bearbeitungJetzt.value?.forEachIndexed { i, p ->
+                                val sx = (size.width / 2f + (Kachel.x(p.lon, zk) - cx) * ts).toFloat()
+                                val sy = (size.height / 2f + (Kachel.y(p.lat, zk) - cy) * ts).toFloat()
+                                val d = Offset(sx - pos.x, sy - pos.y).getDistance()
+                                if (d < best) { best = d; treffer = i }
+                            }
+                            f(GeoPunkt(Kachel.lat(py, zk), Kachel.lon(px, zk)), treffer)
+                        },
+                    )
                 },
         ) {
             @Suppress("UNUSED_VARIABLE") val neu = tick
@@ -168,6 +190,13 @@ fun KartenAnsicht(
             wegpunkte.forEach { w ->
                 drawCircle(rand, 6f * dichte, Offset(sx(w.lon), sy(w.lat)))
                 drawCircle(linie, 4f * dichte, Offset(sx(w.lon), sy(w.lat)))
+            }
+            // Bearbeitete Wegpunkte (Nummer = Reihenfolge)
+            bearbeitung?.forEachIndexed { i, p ->
+                val sel = i == auswahl
+                val c = Offset(sx(p.lon), sy(p.lat))
+                drawCircle(rand, (if (sel) 13f else 10f) * dichte, c)
+                drawCircle(if (sel) Color(0xFFFFB300) else if (i == 0) Color(0xFF2E7D32) else if (i == bearbeitung.size - 1) Color(0xFFC62828) else linie, (if (sel) 10f else 7f) * dichte, c)
             }
             // Aufgezeichneter Track
             if (track.size >= 2) {
