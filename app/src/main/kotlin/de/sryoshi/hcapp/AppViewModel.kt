@@ -127,6 +127,9 @@ sealed interface Screen {
     data class HealthConnect(val instance: Instance, val me: Me) : Screen
     data class XplorerTouren(val instance: Instance, val me: Me) : Screen
     data class XplorerTour(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
+    data class XplorerReisen(val instance: Instance, val me: Me) : Screen
+    data class XplorerReise(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
+    data class XplorerZiele(val instance: Instance, val me: Me) : Screen
     /** Wander-Navi; [key] `null` = nur aufzeichnen (ohne Route). */
     data class XplorerNavi(val instance: Instance, val me: Me, val key: String?, val title: String) : Screen
     data class DownloadDetail(val instance: Instance, val me: Me, val key: String, val title: String) : Screen
@@ -323,6 +326,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.HealthConnect -> Screen.Health(s.instance, s.me)
                 is Screen.XplorerTouren -> Screen.Home(s.instance, s.me)
                 is Screen.XplorerTour -> Screen.XplorerTouren(s.instance, s.me)
+                is Screen.XplorerReisen, is Screen.XplorerZiele -> Screen.Home(s.instance, s.me)
+                is Screen.XplorerReise -> Screen.XplorerReisen(s.instance, s.me)
                 is Screen.XplorerNavi -> if (s.key != null) Screen.XplorerTour(s.instance, s.me, s.key, s.title) else Screen.XplorerTouren(s.instance, s.me)
                 is Screen.DownloadDetail -> Screen.Downloads(s.instance, s.me)
                 is Screen.OweMeUebersicht -> Screen.Home(s.instance, s.me)
@@ -343,10 +348,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         angemeldet = instances.filter { store.hatToken(it.id) }.map { it.id }.toSet()
     }
 
-    private fun client(instance: Instance) = ApiClient(instance.url, { store.token(instance.id) })
+    val rz = ReisenZustand()
+
+    internal fun client(instance: Instance) = ApiClient(instance.url, { store.token(instance.id) })
 
     /** Führt [block] mit Fortschrittsanzeige aus und übersetzt Fehler in einen lesbaren Text. */
-    private fun run(instance: Instance? = null, block: suspend () -> Unit) {
+    internal fun run(instance: Instance? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             busy = true
             error = null
@@ -1327,9 +1334,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadTours(s)
     }
 
-    private fun offlineVerzeichnis() = java.io.File(getApplication<Application>().filesDir, "xplorer_offline").also { it.mkdirs() }
+    internal fun offlineVerzeichnis() = java.io.File(getApplication<Application>().filesDir, "xplorer_offline").also { it.mkdirs() }
 
-    private fun offlineLesen(key: String) {
+    internal fun offlineLesen(key: String) {
         offlineDateien = offlineVerzeichnis().listFiles { f -> f.name.endsWith("_$key.zip") }.orEmpty().toList()
     }
 
@@ -1364,10 +1371,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     error = "Die Wanderung wurde zwischenzeitlich anderswo geändert. Sie wurde neu geladen; deine Änderungen sind noch auf dem Bildschirm."
                     runCatching { tourDetail = client(s.instance).tour(s.key) }
                 } else error = text(e)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = text(e) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Unbekannter Fehler." }
             busy = false
             fertig(ok)
         }
+    }
+
+    fun createTour(s: Screen.XplorerTouren, titel: String) = run(s.instance) {
+        val t = client(s.instance).createTour(TourPatch().title(titel.ifBlank { "Neue Wanderung" }).status("idea"))
+        tourDetail = t
+        screen = Screen.XplorerTour(s.instance, s.me, t.key, t.title)
     }
 
     fun deleteTour(s: Screen.XplorerTour) = run(s.instance) {

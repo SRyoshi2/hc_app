@@ -13,6 +13,6 @@ fun Screen.welt(): Welt = when (this) {
     is Screen.HealthTraining, is Screen.HealthTrainingTemplates, is Screen.HealthTrainingGoals, is Screen.HealthTraffic -> Welt.HEALTH
     is Screen.Downloads, is Screen.DownloadDetail -> Welt.DOWNLOADS
     is Screen.Tasks -> Welt.AUFGABEN
-    is Screen.XplorerTouren, is Screen.XplorerTour, is Screen.XplorerNavi -> Welt.XPLORER
+    is Screen.XplorerTouren, is Screen.XplorerTour, is Screen.XplorerNavi, is Screen.XplorerReisen, is Screen.XplorerReise, is Screen.XplorerZiele -> Welt.XPLORER
     else -> Welt.HOMECENTER
 }

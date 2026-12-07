@@ -78,6 +78,7 @@ import de.sryoshi.hcapp.core.Tour
 import de.sryoshi.hcapp.core.TourDifficulty
 import de.sryoshi.hcapp.core.TourPatch
 import de.sryoshi.hcapp.core.TourStatus
+import de.sryoshi.hcapp.loadTourWeather
 import de.sryoshi.hcapp.navi.NaviAuftrag
 import de.sryoshi.hcapp.navi.NaviDienst
 import de.sryoshi.hcapp.navi.NaviSpeicher
@@ -108,6 +109,8 @@ fun XplorerTourenScreen(vm: AppViewModel, s: Screen.XplorerTouren) {
     LaunchedEffect(s) { vm.loadTours(s) }
     val importieren = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importGpx(s, uri) }
     val laeuft by NaviStatus.zustand.collectAsState()
+    var neu by remember { mutableStateOf(false) }
+    if (neu) NameDialog("Neue Wanderung", "Name", "", onOk = { neu = false; vm.createTour(s, it) }, onCancel = { neu = false })
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -122,9 +125,11 @@ fun XplorerTourenScreen(vm: AppViewModel, s: Screen.XplorerTouren) {
                         Text(if (laeuft.laeuft) "Zur laufenden Navigation" else "Weg aufzeichnen")
                     }
                     OutlinedButton(onClick = { importieren.launch(arrayOf("*/*")) }, enabled = !vm.busy) { Text("GPX importieren") }
+                    OutlinedButton(onClick = { neu = true }, enabled = !vm.busy) { Text("Neue Wanderung") }
                 }
             }
         }
+        item { XplorerTabs(vm, s.instance, s.me, 0) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(vm.tourStatus.isEmpty(), { vm.filterTours(s, "") }, label = { Text("Alle") })
@@ -133,7 +138,7 @@ fun XplorerTourenScreen(vm: AppViewModel, s: Screen.XplorerTouren) {
         }
         item { ErrorText(vm) }
         if (vm.touren.isEmpty() && !vm.busy) {
-            item { Text("Noch keine Wanderungen. Importiere eine GPX-Datei oder zeichne einen Weg auf. Geplant werden Wanderungen im Web.", color = Hc.farben.muted) }
+            item { Text("Noch keine Wanderungen. Importiere eine GPX-Datei oder zeichne einen Weg auf. Oder lege eine neue Wanderung an und setze die Punkte auf der Karte.", color = Hc.farben.muted) }
         }
         items(vm.touren, key = { it.key }) { t ->
             HcKarte(Modifier.fillMaxWidth(), onClick = { vm.show(Screen.XplorerTour(s.instance, s.me, t.key, t.title)) }) {
@@ -190,6 +195,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     var loeschen by remember { mutableStateOf(false) }
     var training by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
+    var wetterOffen by remember { mutableStateOf(false) }
     val exportieren = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri -> if (uri != null) vm.exportTourGpx(s, uri) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -308,6 +314,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             OutlinedButton(onClick = { offline = true }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.offlineDateien.isEmpty()) "Karte für unterwegs laden (offline)" else "Offline-Karte aktualisieren (${vm.offlineDateien.size} gespeichert)")
             }
+            OutlinedButton(onClick = { wetterOffen = true; vm.loadTourWeather(s, t.date, null) }, modifier = Modifier.fillMaxWidth()) { Text("Wetter und Wanderampel") }
             OutlinedButton(onClick = { exportieren.launch("${t.title.ifBlank { "wanderung" }}.gpx") }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) { Text("Als GPX speichern") }
             OutlinedButton(onClick = { training = true }, enabled = (t.stats.distanceM ?: 0.0) > 0, modifier = Modifier.fillMaxWidth()) { Text("Als Training an Health senden") }
             if (t.canEdit && !editor) {
@@ -336,6 +343,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             dismissButton = { TextButton(onClick = { punktName = false }) { Text("Abbrechen") } },
         )
     }
+    if (wetterOffen) TourWetterDialog(vm, onClose = { wetterOffen = false })
     if (offline) OfflineDialog(vm, s, onClose = { offline = false; vm.clearOfflinePlan() })
 }
 
@@ -701,4 +709,28 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
             dismissButton = { TextButton(onClick = { speichern = false }) { Text("Abbrechen") } },
         )
     }
+}
+
+
+/** Umschalter zwischen den Bereichen von Xplorer (0 Wanderungen, 1 Reisen, 2 Reiseziele). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun XplorerTabs(vm: AppViewModel, instance: de.sryoshi.hcapp.data.Instance, me: de.sryoshi.hcapp.core.Me, aktiv: Int) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(aktiv == 0, { if (aktiv != 0) vm.show(Screen.XplorerTouren(instance, me)) }, label = { Text("Wanderungen") })
+        FilterChip(aktiv == 1, { if (aktiv != 1) vm.show(Screen.XplorerReisen(instance, me)) }, label = { Text("Reisen") })
+        FilterChip(aktiv == 2, { if (aktiv != 2) vm.show(Screen.XplorerZiele(instance, me)) }, label = { Text("Reiseziele") })
+    }
+}
+
+/** Kleiner Dialog mit einem Textfeld. */
+@Composable
+fun NameDialog(titel: String, label: String, start: String, onOk: (String) -> Unit, onCancel: () -> Unit) {
+    var t by remember { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = onCancel, title = { Text(titel) },
+        text = { OutlinedTextField(t, { t = it }, singleLine = true, label = { Text(label) }, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { onOk(t.trim()) }, enabled = t.isNotBlank()) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Abbrechen") } },
+    )
 }

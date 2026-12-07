@@ -134,6 +134,9 @@ fun HcApp(vm: AppViewModel) {
         is Screen.HealthConnect -> "Health Connect"
         is Screen.XplorerTouren -> "Xplorer"
         is Screen.XplorerTour -> s.title
+        is Screen.XplorerReisen -> "Xplorer · Reisen"
+        is Screen.XplorerReise -> s.title
+        is Screen.XplorerZiele -> "Xplorer · Reiseziele"
         is Screen.XplorerNavi -> "Wander-Navi"
     }
     val welt = s.welt()
@@ -211,6 +214,9 @@ fun HcApp(vm: AppViewModel) {
                 is Screen.HealthConnect -> HealthConnectScreen(vm, s)
                 is Screen.XplorerTouren -> XplorerTourenScreen(vm, s)
                 is Screen.XplorerTour -> XplorerTourScreen(vm, s)
+                is Screen.XplorerReisen -> XplorerReisenScreen(vm, s)
+                is Screen.XplorerReise -> XplorerReiseScreen(vm, s)
+                is Screen.XplorerZiele -> XplorerZieleScreen(vm, s)
                 is Screen.XplorerNavi -> XplorerNaviScreen(vm, s)
             }
             if (vm.busy) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(8.dp))

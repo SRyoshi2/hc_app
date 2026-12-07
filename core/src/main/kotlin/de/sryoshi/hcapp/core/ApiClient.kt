@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -446,6 +447,228 @@ class ApiClient(
     private fun userIdsJson(ids: List<Long>): JsonObject =
         JsonObject(mapOf("user_ids" to JsonArray(ids.distinct().map { JsonPrimitive(it) })))
 
+    // ── Xplorer: Reisen (API 0.94.1036 ff.) ───────────────────────────────
+
+    suspend fun trips(status: String = ""): Page<Reise> =
+        get("xplorer/trips/", *buildList { add("limit" to "200"); if (status.isNotBlank()) add("status" to status) }.toTypedArray())
+
+    suspend fun trip(key: String): Reise = get("xplorer/trips/$key/")
+
+    suspend fun createTrip(patch: ReisePatch): Reise = post("xplorer/trips/", patch.alsJson())
+
+    suspend fun updateTrip(key: String, patch: ReisePatch): Reise = send("PATCH", "xplorer/trips/$key/", patch.alsJson())
+
+    suspend fun deleteTrip(key: String) = ohneAntwort("DELETE", "xplorer/trips/$key/")
+
+    suspend fun tripToday(key: String): ReiseHeute = get("xplorer/trips/$key/today/")
+
+    suspend fun tripSharing(key: String): ReiseFreigabe = get("xplorer/trips/$key/sharing/")
+
+    suspend fun setTripSharing(key: String, editorIds: List<Long>, viewerIds: List<Long>): ReiseFreigabe =
+        send("PUT", "xplorer/trips/$key/sharing/", JsonObject(mapOf(
+            "editor_ids" to JsonArray(editorIds.distinct().map { JsonPrimitive(it) }),
+            "viewer_ids" to JsonArray(viewerIds.distinct().map { JsonPrimitive(it) }),
+        )))
+
+    suspend fun addDay(key: String): ReiseTag = post("xplorer/trips/$key/days/", null)
+
+    suspend fun generateDays(key: String): ReiseTageErzeugt = post("xplorer/trips/$key/days/generate/", null)
+
+    suspend fun updateDay(key: String, dayId: Long, patch: TagPatch): ReiseTag = send("PATCH", "xplorer/trips/$key/days/$dayId/", patch.alsJson())
+
+    suspend fun deleteDay(key: String, dayId: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/days/$dayId/")
+
+    /** [up] = einen Tag nach vorn. */
+    suspend fun moveDay(key: String, dayId: Long, up: Boolean) {
+        ausfuehren(anfrage("POST", "xplorer/trips/$key/days/$dayId/move/", obj("direction" to if (up) "up" else "down")))
+    }
+
+    suspend fun addStop(key: String, dayId: Long, patch: StoppPatch): ReiseStopp = post("xplorer/trips/$key/days/$dayId/stops/", patch.alsJson())
+
+    suspend fun updateStop(key: String, stopId: Long, patch: StoppPatch): ReiseStopp = send("PATCH", "xplorer/trips/$key/stops/$stopId/", patch.alsJson())
+
+    suspend fun deleteStop(key: String, stopId: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/stops/$stopId/")
+
+    suspend fun moveStop(key: String, stopId: Long, up: Boolean) {
+        ausfuehren(anfrage("POST", "xplorer/trips/$key/stops/$stopId/move/", obj("direction" to if (up) "up" else "down")))
+    }
+
+    suspend fun addLeg(key: String, patch: EtappePatch): ReiseEtappe = post("xplorer/trips/$key/legs/", patch.alsJson())
+
+    suspend fun updateLeg(key: String, legId: Long, patch: EtappePatch): ReiseEtappe = send("PATCH", "xplorer/trips/$key/legs/$legId/", patch.alsJson())
+
+    suspend fun deleteLeg(key: String, legId: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/legs/$legId/")
+
+    suspend fun addLodging(key: String, patch: UnterkunftPatch): ReiseUnterkunft = post("xplorer/trips/$key/lodgings/", patch.alsJson())
+
+    suspend fun updateLodging(key: String, id: Long, patch: UnterkunftPatch): ReiseUnterkunft =
+        send("PATCH", "xplorer/trips/$key/lodgings/$id/", patch.alsJson())
+
+    suspend fun deleteLodging(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/lodgings/$id/")
+
+    suspend fun guestLink(key: String): GastLink = get("xplorer/trips/$key/guest-link/")
+
+    /** Neuer Link; [until] null = Vorgabe des Servers, [ohneAblauf] = ohne Ablaufdatum. */
+    suspend fun createGuestLink(key: String, until: String? = null, ohneAblauf: Boolean = false): GastLink =
+        post("xplorer/trips/$key/guest-link/", when {
+            ohneAblauf -> JsonObject(mapOf("until" to JsonNull))
+            until != null -> obj("until" to until)
+            else -> null
+        })
+
+    suspend fun revokeGuestLink(key: String) = ohneAntwort("DELETE", "xplorer/trips/$key/guest-link/")
+
+    suspend fun tripReminders(key: String): Boolean = get<JsonObject>("xplorer/trips/$key/reminders/")["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+
+    suspend fun setTripReminders(key: String, an: Boolean) {
+        ausfuehren(anfrage("PUT", "xplorer/trips/$key/reminders/", JsonObject(mapOf("enabled" to JsonPrimitive(an)))))
+    }
+
+    /** Die Reisemappe als PDF; [abschnitte] aus plan, lodging, packing, budget. */
+    suspend fun tripDossier(key: String, abschnitte: List<String>): ByteArray =
+        herunterladen("xplorer/trips/$key/dossier/?sections=${abschnitte.joinToString(",")}")
+
+    suspend fun tripWeather(key: String): ReiseWetter = get("xplorer/trips/$key/weather/")
+
+    // Packliste
+
+    suspend fun packing(key: String): Packliste = get("xplorer/trips/$key/packing/")
+
+    suspend fun addPackItem(key: String, patch: PackPatch): PackStueck = post("xplorer/trips/$key/packing/", patch.alsJson())
+
+    suspend fun updatePackItem(key: String, id: Long, patch: PackPatch): PackStueck = send("PATCH", "xplorer/trips/$key/packing/$id/", patch.alsJson())
+
+    suspend fun deletePackItem(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/packing/$id/")
+
+    suspend fun togglePacked(key: String, id: Long): PackStueck = post("xplorer/trips/$key/packing/$id/toggle/", null)
+
+    suspend fun toggleToBuy(key: String, id: Long): PackStueck = post("xplorer/trips/$key/packing/$id/to-buy/", null)
+
+    suspend fun packTemplates(key: String): PackVorlagen = get("xplorer/trips/$key/packing/templates/")
+
+    suspend fun applyPackTemplate(key: String, templateId: String): PackAnwendung =
+        post("xplorer/trips/$key/packing/templates/apply/", obj("template" to templateId))
+
+    suspend fun savePackTemplate(key: String, name: String) {
+        ausfuehren(anfrage("POST", "xplorer/trips/$key/packing/templates/", obj("name" to name)))
+    }
+
+    suspend fun deletePackTemplate(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/packing/templates/$id/")
+
+    suspend fun packWeatherSuggestions(key: String): PackWetter = post("xplorer/trips/$key/packing/weather-suggestions/", null)
+
+    // Ideenpool
+
+    suspend fun ideas(key: String): Ideen = get("xplorer/trips/$key/ideas/")
+
+    suspend fun addIdea(key: String, patch: IdeePatch): Idee = post("xplorer/trips/$key/ideas/", patch.alsJson())
+
+    suspend fun updateIdea(key: String, id: Long, patch: IdeePatch): Idee = send("PATCH", "xplorer/trips/$key/ideas/$id/", patch.alsJson())
+
+    suspend fun deleteIdea(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/ideas/$id/")
+
+    /** [wert]: up, down oder none. */
+    suspend fun voteIdea(key: String, id: Long, wert: String): Idee = post("xplorer/trips/$key/ideas/$id/vote/", obj("value" to wert))
+
+    suspend fun adoptIdea(key: String, id: Long, dayId: Long): IdeeUebernommen =
+        post("xplorer/trips/$key/ideas/$id/adopt/", JsonObject(mapOf("day_id" to JsonPrimitive(dayId))))
+
+    /** [aktion]: drop oder reopen. */
+    suspend fun ideaStatus(key: String, id: Long, aktion: String): Idee = post("xplorer/trips/$key/ideas/$id/status/", obj("action" to aktion))
+
+    // Budget und Abrechnung
+
+    suspend fun budget(key: String): Budget = get("xplorer/trips/$key/budget/")
+
+    suspend fun settlement(key: String): Abrechnung = get("xplorer/trips/$key/settlement/")
+
+    suspend fun addCost(key: String, patch: KostenPatch): Kosten = post("xplorer/trips/$key/costs/", patch.alsJson())
+
+    suspend fun updateCost(key: String, id: Long, patch: KostenPatch): Kosten = send("PATCH", "xplorer/trips/$key/costs/$id/", patch.alsJson())
+
+    suspend fun deleteCost(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/costs/$id/")
+
+    // Dokumente
+
+    suspend fun tripDocuments(key: String): ReiseDokumente = get("xplorer/trips/$key/documents/")
+
+    suspend fun uploadTripDocument(
+        key: String, datei: ByteArray, dateiname: String, mimeType: String, title: String, kind: String, validUntil: String?, shared: Boolean,
+    ): ReiseDokument {
+        val teile = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", dateiname, datei.toRequestBody(mimeType.toMediaType()))
+            .addFormDataPart("title", title)
+            .addFormDataPart("kind", kind)
+            .addFormDataPart("shared", if (shared) "true" else "false")
+            .apply { if (!validUntil.isNullOrBlank()) addFormDataPart("valid_until", validUntil) }
+            .build()
+        val url = basis.newBuilder().addPathSegments("api/v1/xplorer/trips/$key/documents/").build()
+        val request = Request.Builder().url(url).post(teile).header("Accept", "application/json")
+            .apply { token()?.let { header("Authorization", "Bearer $it") } }
+            .build()
+        return antwort(request)
+    }
+
+    suspend fun updateTripDocument(key: String, id: Long, titel: String, kind: String, validUntil: String?, note: String, shared: Boolean): ReiseDokument =
+        send("PATCH", "xplorer/trips/$key/documents/$id/", JsonObject(mapOf(
+            "title" to JsonPrimitive(titel), "kind" to JsonPrimitive(kind), "valid_until" to (validUntil?.let { JsonPrimitive(it) } ?: JsonNull),
+            "note" to JsonPrimitive(note), "shared" to JsonPrimitive(shared),
+        )))
+
+    suspend fun deleteTripDocument(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/documents/$id/")
+
+    suspend fun downloadTripDocument(key: String, id: Long): ByteArray = herunterladen("xplorer/trips/$key/documents/$id/file/")
+
+    // Tagebuch
+
+    suspend fun journal(key: String): Page<TagebuchEintrag> = get("xplorer/trips/$key/journal/", "limit" to "200")
+
+    suspend fun addJournal(key: String, patch: TagebuchPatch): TagebuchEintrag = post("xplorer/trips/$key/journal/", patch.alsJson())
+
+    suspend fun updateJournal(key: String, id: Long, patch: TagebuchPatch): TagebuchEintrag = send("PATCH", "xplorer/trips/$key/journal/$id/", patch.alsJson())
+
+    suspend fun deleteJournal(key: String, id: Long) = ohneAntwort("DELETE", "xplorer/trips/$key/journal/$id/")
+
+    // Live-Standort
+
+    suspend fun live(key: String): LiveZustand = get("xplorer/trips/$key/live/")
+
+    suspend fun startLive(key: String, hours: Int): LiveZustand = post("xplorer/trips/$key/live/", JsonObject(mapOf("hours" to JsonPrimitive(hours))))
+
+    suspend fun stopLive(key: String) = ohneAntwort("DELETE", "xplorer/trips/$key/live/")
+
+    /** Meldet die Position; bei 409 `sharing_off` ist das Teilen beendet. */
+    suspend fun reportLive(key: String, lat: Double, lon: Double, genauigkeitM: Double?): LiveZustand =
+        post("xplorer/trips/$key/live/position/", JsonObject(buildMap {
+            put("latitude", JsonPrimitive(lat)); put("longitude", JsonPrimitive(lon))
+            genauigkeitM?.let { put("accuracy_m", JsonPrimitive(it)) }
+        }))
+
+    // Reiseziele
+
+    suspend fun countries(): List<Land> = get<Page<Land>>("xplorer/countries/").results
+
+    suspend fun destinations(): Page<Reiseziel> = get("xplorer/destinations/", "limit" to "300")
+
+    suspend fun destination(key: String): ReisezielDetail = get("xplorer/destinations/$key/")
+
+    suspend fun createDestination(code: String): ReisezielDetail = post("xplorer/destinations/", obj("country_code" to code))
+
+    suspend fun setDestinationNote(key: String, note: String): ReisezielDetail = send("PATCH", "xplorer/destinations/$key/", obj("note" to note))
+
+    suspend fun refreshDestination(key: String): ReisezielDetail = post("xplorer/destinations/$key/refresh/", null)
+
+    suspend fun destinationClimate(key: String): ReisezielDetail = post("xplorer/destinations/$key/climate/", null)
+
+    suspend fun deleteDestination(key: String) = ohneAntwort("DELETE", "xplorer/destinations/$key/")
+
+    // Wetter einer Wanderung, Orte suchen
+
+    suspend fun tourWeather(key: String, date: String? = null, start: String? = null): TourWetter =
+        get("xplorer/tours/$key/weather/", *buildList { date?.let { add("date" to it) }; start?.let { add("start" to it) } }.toTypedArray())
+
+    suspend fun searchPlaces(q: String): List<OrtTreffer> = get<OrtSuche>("xplorer/places/search/", "q" to q).results
+
     private suspend fun herunterladen(pfad: String): ByteArray = withContext(Dispatchers.IO) {
         val request = anfrage("GET", pfad, null).newBuilder().removeHeader("Accept").build()
         try {
@@ -634,8 +857,8 @@ class ApiClient(
     suspend fun tile(source: String, z: Int, x: Int, y: Int): ByteArray = herunterladen("xplorer/tiles/$source/$z/$x/$y/")
 
     /** Vorschau eines Offline-Ausschnitts um die Wanderung; holt nichts. */
-    suspend fun tourOfflinePlan(key: String, source: String = "opentopo", zoomMin: Int = 10, zoomMax: Int? = null): OfflinePlan =
-        get("xplorer/tours/$key/offline-map/", *buildList {
+    suspend fun tourOfflinePlan(key: String, source: String = "opentopo", zoomMin: Int = 10, zoomMax: Int? = null, art: String = "tours"): OfflinePlan =
+        get("xplorer/$art/$key/offline-map/", *buildList {
             add("source" to source); add("zoom_min" to zoomMin.toString())
             zoomMax?.let { add("zoom_max" to it.toString()) }
         }.toTypedArray())
@@ -644,10 +867,10 @@ class ApiClient(
      * Holt den Offline-Ausschnitt als ZIP (`tiles/z/x/y.png`) und schreibt ihn streamend in [ziel]. Höchstens 250 Kacheln
      * (400 `too_many_tiles`), ein Ausschnitt je Nutzer alle fünf Minuten (429 `rate_limited`).
      */
-    suspend fun downloadTourOfflineMap(key: String, source: String, zoomMin: Int, zoomMax: Int, ziel: java.io.OutputStream): Long =
+    suspend fun downloadTourOfflineMap(key: String, source: String, zoomMin: Int, zoomMax: Int, ziel: java.io.OutputStream, art: String = "tours"): Long =
         withContext(Dispatchers.IO) {
             val body = JsonObject(mapOf("source" to JsonPrimitive(source), "zoom_min" to JsonPrimitive(zoomMin), "zoom_max" to JsonPrimitive(zoomMax)))
-            val request = anfrage("POST", "xplorer/tours/$key/offline-map/", body).newBuilder().removeHeader("Accept").build()
+            val request = anfrage("POST", "xplorer/$art/$key/offline-map/", body).newBuilder().removeHeader("Accept").build()
             try {
                 http.newCall(request).execute().use { r ->
                     if (!r.isSuccessful) throw fehler(r.code, r.body?.string().orEmpty())
