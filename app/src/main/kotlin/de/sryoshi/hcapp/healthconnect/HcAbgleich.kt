@@ -96,6 +96,9 @@ class HcAbgleich(
                 }
             } catch (e: SecurityException) {
                 zeilen += "${art.titel}: Berechtigung fehlt."
+            } catch (e: IllegalArgumentException) {
+                // Health Connect hat Werte abgelehnt (z. B. ungültiger Zeitpunkt): die übrigen Datenarten laufen weiter.
+                zeilen += "${art.titel}: Health Connect hat Daten abgelehnt (${e.message})."
             } catch (e: ApiException) {
                 // Anmeldung abgelaufen o. Ä. gehört dem Aufrufer; Fachfehler einer Datenart (z. B. Training ausgeschaltet) bleiben bei ihr.
                 if (e.tokenUngueltig || e.code == ApiException.NETWORK) throw e
@@ -130,6 +133,12 @@ class HcAbgleich(
     // ── Hilfen ──────────────────────────────────────────────────────────
 
     private fun anfang(tag: LocalDate): Instant = tag.atStartOfDay(zone).toInstant()
+
+    /**
+     * Health Connect lehnt Datensätze ab, die in der Zukunft beginnen. HomeCenter kennt für Gewicht und Mahlzeiten keine Uhrzeit
+     * (angenommen wird z. B. 12:00 oder 15:30): Liegt diese heute noch voraus, rutscht der Zeitpunkt auf kurz vor „jetzt“.
+     */
+    private fun vergangen(i: Instant): Instant = minOf(i, Instant.now().minusSeconds(120))
 
     /** Ende des Tages (erster Moment des Folgetags): obere Grenze beim Lesen aus Health Connect. */
     private fun ende(tag: LocalDate): Instant = tag.plusDays(1).atStartOfDay(zone).toInstant()
@@ -191,7 +200,7 @@ class HcAbgleich(
                 val tag = runCatching { LocalDate.parse(w.date) }.getOrNull() ?: continue
                 val hash = "${w.weightKg}|${w.bodyFatPct.orEmpty()}"
                 if (einstellungen.exportHash("w:${w.date}") == hash) continue
-                val zeit = tag.atTime(LocalTime.of(7, 0)).atZone(zone).toInstant()
+                val zeit = vergangen(tag.atTime(LocalTime.of(7, 0)).atZone(zone).toInstant())
                 zuSchreiben += WeightRecord(time = zeit, zoneOffset = versatz(zeit), weight = Mass.kilograms(kg), metadata = metadata(kennung("w", w.date)))
                 w.bodyFatPct?.toDoubleOrNull()?.let {
                     zuSchreiben += BodyFatRecord(time = zeit, zoneOffset = versatz(zeit), percentage = Percentage(it), metadata = metadata(kennung("bf", w.date)))
@@ -270,8 +279,9 @@ class HcAbgleich(
             for (t in hcTrainings) {
                 val tag = runCatching { LocalDate.parse(t.date.orEmpty()) }.getOrNull() ?: continue
                 val beginn = runCatching { LocalTime.parse(t.startTime.orEmpty()) }.getOrDefault(LocalTime.NOON)
-                val start = tag.atTime(beginn).atZone(zone).toInstant()
-                val ende = start.plus(Duration.ofMinutes(t.minutes.coerceAtLeast(1).toLong()))
+                val start = vergangen(tag.atTime(beginn).atZone(zone).toInstant())
+                val ende = minOf(start.plus(Duration.ofMinutes(t.minutes.coerceAtLeast(1).toLong())), Instant.now().minusSeconds(30))
+                    .let { if (it.isAfter(start)) it else start.plusSeconds(1) }
                 val hash = "${t.date}|${t.startTime}|${t.minutes}|${t.sport}|${t.distanceKm}|${t.note}"
                 if (einstellungen.exportHash("t:${t.id}") == hash) continue
                 zuSchreiben += ExerciseSessionRecord(
@@ -377,7 +387,7 @@ class HcAbgleich(
                         "snack" -> LocalTime.of(15, 30)
                         else -> LocalTime.NOON
                     }
-                    val start = tag.atTime(uhrzeit).atZone(zone).toInstant()
+                    val start = vergangen(tag.atTime(uhrzeit).atZone(zone).toInstant())
                     val ende = start.plus(Duration.ofMinutes(1))
                     val portionen = e.servings.toDoubleOrNull() ?: 1.0
                     fun gramm(wert: String?) = wert?.toDoubleOrNull()?.let { Mass.grams(it * portionen) }
