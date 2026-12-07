@@ -36,6 +36,7 @@ object AppKey {
     const val OWEME = "oweme"
     const val DOWNLOADS = "downloads"
     const val TASKS = "aufgaben"
+    const val XPLORER = "xplorer"
 }
 
 /** `GET /api/v1/me/` */

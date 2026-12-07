@@ -585,6 +585,90 @@ class ApiClient(
 
     suspend fun reopenTask(key: String): Task = post("tasks/$key/reopen/", null)
 
+    // ── Xplorer: Wanderungen ────────────────────────────────────────────
+
+    /** Die eigenen und mit dir geteilten Wanderungen; [status] `idea`, `planned` oder `done` filtert. */
+    suspend fun tours(status: String = "", limit: Int = 200, offset: Int = 0): Page<Tour> =
+        get("xplorer/tours/", *buildList {
+            add("limit" to limit.toString()); add("offset" to offset.toString())
+            if (status.isNotBlank()) add("status" to status)
+        }.toTypedArray())
+
+    suspend fun tour(key: String): Tour = get("xplorer/tours/$key/")
+
+    suspend fun createTour(patch: TourPatch): Tour = post("xplorer/tours/", patch.alsJson())
+
+    suspend fun updateTour(key: String, patch: TourPatch): Tour = send("PATCH", "xplorer/tours/$key/", patch.alsJson())
+
+    suspend fun deleteTour(key: String) = ohneAntwort("DELETE", "xplorer/tours/$key/")
+
+    /** Ersetzt alle Wegpunkte (höchstens 500). [revision] ist der Stand aus dem Laden; sonst 409 `conflict`. */
+    suspend fun setTourPoints(key: String, revision: Int, punkte: List<TourPoint>): Tour =
+        send("PUT", "xplorer/tours/$key/points/", JsonObject(mapOf(
+            "revision" to JsonPrimitive(revision),
+            "points" to JsonArray(punkte.map {
+                JsonObject(buildMap<String, JsonElement> {
+                    put("latitude", JsonPrimitive(it.latitude))
+                    put("longitude", JsonPrimitive(it.longitude))
+                    it.elevation?.let { h -> put("elevation", JsonPrimitive(h)) }
+                    put("name", JsonPrimitive(it.name))
+                    put("routed", JsonPrimitive(it.routed))
+                })
+            }),
+        )))
+
+    /** Legt aus dem GPX-Text eine neue Wanderung an (höchstens 8 MB und 500 Punkte; Größeres wird ausgedünnt). */
+    suspend fun importGpx(gpx: String, filename: String = "import.gpx"): Tour =
+        post("xplorer/tours/import-gpx/", obj("gpx" to gpx, "filename" to filename))
+
+    /** Die Wanderung als GPX-Text. */
+    suspend fun tourGpx(key: String): String = String(herunterladen("xplorer/tours/$key/gpx/"), Charsets.UTF_8)
+
+    /** Sendet die Wanderung als Training an dein Health ([date] nicht in der Zukunft, [minutes] 1–1440, [intensity] `locker`/`mittel`/`intensiv`). */
+    suspend fun sendTourAsTraining(key: String, date: String, minutes: Int, intensity: String = "mittel"): TourTrainingResult =
+        post("xplorer/tours/$key/training/", JsonObject(mapOf(
+            "date" to JsonPrimitive(date), "minutes" to JsonPrimitive(minutes), "intensity" to JsonPrimitive(intensity),
+        )))
+
+    /** Eine Kartenkachel (PNG) aus dem Zwischenspeicher der Instanz; [source] `opentopo`, `osm` oder `wanderwege`. */
+    suspend fun tile(source: String, z: Int, x: Int, y: Int): ByteArray = herunterladen("xplorer/tiles/$source/$z/$x/$y/")
+
+    /** Vorschau eines Offline-Ausschnitts um die Wanderung; holt nichts. */
+    suspend fun tourOfflinePlan(key: String, source: String = "opentopo", zoomMin: Int = 10, zoomMax: Int? = null): OfflinePlan =
+        get("xplorer/tours/$key/offline-map/", *buildList {
+            add("source" to source); add("zoom_min" to zoomMin.toString())
+            zoomMax?.let { add("zoom_max" to it.toString()) }
+        }.toTypedArray())
+
+    /**
+     * Holt den Offline-Ausschnitt als ZIP (`tiles/z/x/y.png`) und schreibt ihn streamend in [ziel]. Höchstens 250 Kacheln
+     * (400 `too_many_tiles`), ein Ausschnitt je Nutzer alle fünf Minuten (429 `rate_limited`).
+     */
+    suspend fun downloadTourOfflineMap(key: String, source: String, zoomMin: Int, zoomMax: Int, ziel: java.io.OutputStream): Long =
+        withContext(Dispatchers.IO) {
+            val body = JsonObject(mapOf("source" to JsonPrimitive(source), "zoom_min" to JsonPrimitive(zoomMin), "zoom_max" to JsonPrimitive(zoomMax)))
+            val request = anfrage("POST", "xplorer/tours/$key/offline-map/", body).newBuilder().removeHeader("Accept").build()
+            try {
+                http.newCall(request).execute().use { r ->
+                    if (!r.isSuccessful) throw fehler(r.code, r.body?.string().orEmpty())
+                    val quelle = r.body?.byteStream() ?: throw ApiException(ApiException.BAD_RESPONSE, "Die Antwort enthält keine Datei.", r.code)
+                    val puffer = ByteArray(64 * 1024)
+                    var gesamt = 0L
+                    while (true) {
+                        val n = quelle.read(puffer)
+                        if (n < 0) break
+                        ensureActive()
+                        ziel.write(puffer, 0, n)
+                        gesamt += n
+                    }
+                    ziel.flush()
+                    gesamt
+                }
+            } catch (e: IOException) {
+                throw ApiException(ApiException.NETWORK, "Die Übertragung wurde unterbrochen.", cause = e)
+            }
+        }
+
     private fun rezeptAbfrage(q: String, categories: List<String>, limit: Int, offset: Int): Array<Pair<String, String>> =
         buildList {
             add("limit" to limit.toString())
