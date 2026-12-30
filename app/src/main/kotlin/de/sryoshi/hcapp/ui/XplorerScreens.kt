@@ -646,7 +646,7 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
                         if (snap.track.isNotEmpty() || snap.aufzeichnen) {
                             Text(
                                 "Aufzeichnung: ${NaviDienst.km(snap.distanzM)} · ↑ ${snap.aufstiegM.toInt()} m · ${NaviDienst.dauer(snap.dauerMs / 60000.0)}" +
-                                    (if (snap.aufzeichnen) "" else " (beendet)"),
+                                    (if (snap.pausiert) " (Pause)" else if (snap.aufzeichnen) "" else " (beendet)"),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -701,6 +701,11 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (snap.laeuft) {
+                    if (snap.aufzeichnen) {
+                        OutlinedButton(onClick = { NaviDienst.pausieren(context, !snap.pausiert) }, modifier = Modifier.weight(1f)) {
+                            Text(if (snap.pausiert) "Weiter" else "Pause")
+                        }
+                    }
                     Button(onClick = { NaviDienst.stoppen(context) }, modifier = Modifier.weight(1f)) { Text("Beenden") }
                 } else {
                     Button(onClick = { anfordernUndStarten() }, modifier = Modifier.weight(1f)) {

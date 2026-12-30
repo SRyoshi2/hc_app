@@ -52,14 +52,40 @@ class NaviDienst : Service(), LocationListener {
             AKTION_STOPP -> { beenden(); return START_NOT_STICKY }
             AKTION_AUFZEICHNEN -> {
                 aufzeichnen = intent.getBooleanExtra(EXTRA_AN, !aufzeichnen)
-                NaviStatus.aendere { it.copy(aufzeichnen = aufzeichnen) }
-                benachrichtigung(NaviStatus.zustand.value.hinweis)
+                anhalten(!aufzeichnen)
+                return START_NOT_STICKY
+            }
+            AKTION_PAUSE -> {
+                if (laeuft && aufzeichnen) anhalten(intent.getBooleanExtra(EXTRA_AN, !track.pausiert))
                 return START_NOT_STICKY
             }
             else -> starten()
         }
         return START_NOT_STICKY
     }
+
+    /** Pause der Aufzeichnung an oder aus; der Standort und die Navigation laufen weiter, nur ohne Warnungen. */
+    private fun anhalten(pause: Boolean) {
+        if (pause) {
+            if (track.pausieren(NaviStatus.zustand.value.fix)) NaviSpeicher.anhaengen(this, track.punkte.last())
+        } else {
+            track.fortsetzen()
+        }
+        NaviStatus.aendere { mitTrack(it) }
+        letzteBenachrichtigung = 0L
+        val z = NaviStatus.zustand.value.zustand
+        benachrichtigung(z?.let { kurzText(it) })
+        // Warnungen aus der Pause sind verstummt; wer beim Weitergehen noch abseits ist, soll es wissen
+        if (!pause && z != null && z.abweichung) abseitsMelden(z)
+    }
+
+    private fun mitTrack(s: NaviSnapshot) = s.copy(
+        aufzeichnen = aufzeichnen, pausiert = aufzeichnen && track.pausiert, track = track.punkte.toList(), distanzM = track.distanzM,
+        aufstiegM = track.aufstiegM, abstiegM = track.abstiegM, dauerMs = track.dauerMs, bewegungMs = track.bewegungMs,
+    )
+
+    private fun abseitsMelden(z: de.sryoshi.hcapp.core.NavZustand) =
+        alarm("Abseits der Route", "Du bist ${meter(z.abstandZurRouteM)} von der Route entfernt.", longArrayOf(0, 400, 150, 400, 150, 400))
 
     private fun starten() {
         if (laeuft) return
@@ -111,20 +137,18 @@ class NaviDienst : Service(), LocationListener {
         if (aufzeichnen && track.aufnehmen(fix)) NaviSpeicher.anhaengen(this, track.punkte.last())
         val kurs = if (location.hasBearing() && location.hasSpeed() && location.speed > 0.5f) location.bearing else null
         NaviStatus.aendere {
-            it.copy(
-                laeuft = true, titel = titel, aufzeichnen = aufzeichnen, fix = fix, kurs = kurs ?: it.kurs,
+            mitTrack(it).copy(
+                laeuft = true, titel = titel, fix = fix, kurs = kurs ?: it.kurs,
                 tempoMs = if (location.hasSpeed()) location.speed else null, zustand = z ?: it.zustand, hinweis = null,
-                track = track.punkte.toList(), distanzM = track.distanzM, aufstiegM = track.aufstiegM, abstiegM = track.abstiegM,
-                dauerMs = track.dauerMs, bewegungMs = track.bewegungMs,
             )
         }
-        z?.let { hinweiseGeben(it) }
+        if (!(aufzeichnen && track.pausiert)) z?.let { hinweiseGeben(it) }
         benachrichtigung(z?.let { kurzText(it) })
     }
 
     private fun hinweiseGeben(z: de.sryoshi.hcapp.core.NavZustand) {
         if (z.abweichungGewechselt && z.abweichung) {
-            alarm("Abseits der Route", "Du bist ${meter(z.abstandZurRouteM)} von der Route entfernt.", longArrayOf(0, 400, 150, 400, 150, 400))
+            abseitsMelden(z)
         } else if (z.abweichungGewechselt && !z.abweichung) {
             vibrieren(longArrayOf(0, 120))
         }
@@ -150,18 +174,25 @@ class NaviDienst : Service(), LocationListener {
         letzteBenachrichtigung = jetzt
         val s = NaviStatus.zustand.value
         val zeile = text ?: s.hinweis ?: ""
-        val rec = if (aufzeichnen) " · Aufzeichnung ${km(track.distanzM)}" else ""
+        val rec = if (aufzeichnen) " · Aufzeichnung ${km(track.distanzM)}" + (if (track.pausiert) " (Pause)" else "") else ""
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ID_LAUFEND, baueBenachrichtigung(zeile + rec))
     }
 
     private fun baueBenachrichtigung(text: String): Notification {
         val oeffnen = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val stopp = PendingIntent.getService(this, 1, Intent(this, NaviDienst::class.java).setAction(AKTION_STOPP), PendingIntent.FLAG_IMMUTABLE)
+        // Der Knopf trägt den gewünschten Zustand, damit doppeltes Tippen nichts umkehrt
+        val pause = PendingIntent.getService(
+            this, 2, Intent(this, NaviDienst::class.java).setAction(AKTION_PAUSE).putExtra(EXTRA_AN, !track.pausiert),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         return NotificationCompat.Builder(this, KANAL_LAUFEND)
             .setSmallIcon(R.drawable.ic_navi).setContentTitle(if (titel.isBlank()) "Wander-Navi" else "Wander-Navi: $titel")
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setContentIntent(oeffnen).addAction(0, "Beenden", stopp).build()
+            .setContentIntent(oeffnen)
+            .apply { if (aufzeichnen) addAction(0, if (track.pausiert) "Weiter" else "Pause", pause) }
+            .addAction(0, "Beenden", stopp).build()
     }
 
     private fun alarm(titelText: String, text: String, muster: LongArray) {
@@ -192,7 +223,7 @@ class NaviDienst : Service(), LocationListener {
         runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
         laeuft = false
         // Der letzte Stand (Track) bleibt für die Oberfläche erhalten; nur „läuft“ endet.
-        NaviStatus.aendere { it.copy(laeuft = false, aufzeichnen = false, hinweis = null) }
+        NaviStatus.aendere { it.copy(laeuft = false, aufzeichnen = false, pausiert = false, hinweis = null) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -215,6 +246,7 @@ class NaviDienst : Service(), LocationListener {
     companion object {
         private const val AKTION_STOPP = "de.sryoshi.hcapp.navi.STOPP"
         private const val AKTION_AUFZEICHNEN = "de.sryoshi.hcapp.navi.AUFZEICHNEN"
+        private const val AKTION_PAUSE = "de.sryoshi.hcapp.navi.PAUSE"
         private const val EXTRA_AN = "an"
         private const val KANAL_LAUFEND = "navi_laufend"
         private const val KANAL_ALARM = "navi_alarm"
@@ -233,6 +265,11 @@ class NaviDienst : Service(), LocationListener {
 
         fun aufzeichnen(context: Context, an: Boolean) {
             context.startService(Intent(context, NaviDienst::class.java).setAction(AKTION_AUFZEICHNEN).putExtra(EXTRA_AN, an))
+        }
+
+        /** Hält die laufende Aufzeichnung an oder setzt sie fort. */
+        fun pausieren(context: Context, an: Boolean) {
+            context.startService(Intent(context, NaviDienst::class.java).setAction(AKTION_PAUSE).putExtra(EXTRA_AN, an))
         }
 
         fun km(m: Double): String = if (m >= 1000) String.format(Locale.GERMANY, "%.1f km", m / 1000) else "${m.toInt()} m"

@@ -173,6 +173,27 @@ class NavigationTest {
     }
 
     @Test
+    fun `Pause zaehlt weder Zeit noch Weg`() {
+        val a = TrackAufzeichnung()
+        val t0 = 1_700_000_000_000L
+        a.aufnehmen(Fix(48.000, 9.0, 500.0, 5.0, t0))
+        a.aufnehmen(Fix(48.001, 9.0, 510.0, 5.0, t0 + 60_000))
+        assertTrue(a.pausieren(Fix(48.001, 9.0, 510.0, 5.0, t0 + 80_000)), "der letzte Stand zählt bis zur Pause")
+        assertFalse(a.pausieren(null))
+        assertFalse(a.aufnehmen(Fix(48.050, 9.0, 900.0, 5.0, t0 + 600_000)), "in der Pause wird nichts aufgenommen")
+        a.fortsetzen()
+        assertTrue(a.aufnehmen(Fix(48.100, 9.0, 800.0, 5.0, t0 + 3_600_000)))
+        assertTrue(a.aufnehmen(Fix(48.101, 9.0, 810.0, 5.0, t0 + 3_660_000)))
+        assertEquals(140_000L, a.dauerMs)
+        assertEquals(120_000L, a.bewegungMs)
+        assertEquals(222.0, a.distanzM, 3.0)
+        assertEquals(20.0, a.aufstiegM, 0.01)
+        assertEquals(TatsaechlicheZeit(2), TatsaechlicheZeit.ausTrack(a.punkte))
+        assertEquals(2, Regex("<trkseg>").findAll(a.alsGpx("x")).count())
+        assertEquals(2, Regex("</trkseg>").findAll(a.alsGpx("x")).count())
+    }
+
+    @Test
     fun `GPX wird gueltig geschrieben`() {
         val a = TrackAufzeichnung()
         a.aufnehmen(Fix(48.0, 9.0, 500.0, 5.0, 1_700_000_000_000L))

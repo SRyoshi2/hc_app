@@ -229,7 +229,8 @@ class Navigator(
 }
 
 /** Ein aufgezeichneter Punkt. */
-data class TrackPunkt(val lat: Double, val lon: Double, val ele: Double?, val zeitMs: Long)
+/** Ein aufgezeichneter Punkt; [nachPause] = davor war die Aufzeichnung angehalten (Zeit und Weg bis hierher zählen nicht). */
+data class TrackPunkt(val lat: Double, val lon: Double, val ele: Double?, val zeitMs: Long, val nachPause: Boolean = false)
 
 /**
  * Zeichnet einen gegangenen Weg auf. Aufgenommen wird ein Fix nur, wenn er genau genug ist ([maxGenauigkeitM]) und sich der Weg
@@ -245,22 +246,47 @@ class TrackAufzeichnung(
     var distanzM: Double = 0.0
         private set
 
+    var pausiert: Boolean = false
+        private set
+    private var nachPause = false
+
+    /** Hält die Aufzeichnung an. Der [letzte] Standort wird noch aufgenommen, damit die Zeit bis zur Pause stimmt. */
+    fun pausieren(letzte: Fix?): Boolean {
+        if (pausiert) return false
+        val vorher = _punkte.lastOrNull()
+        val dazu = letzte != null && vorher != null && letzte.zeitMs > vorher.zeitMs && aufnehmen(letzte, immer = true)
+        pausiert = true
+        return dazu
+    }
+
+    /** Setzt die Aufzeichnung fort; der nächste Punkt beginnt einen neuen Abschnitt. */
+    fun fortsetzen() {
+        if (!pausiert) return
+        pausiert = false
+        nachPause = _punkte.isNotEmpty()
+    }
+
     /** `true`, wenn der Punkt aufgenommen wurde. */
-    fun aufnehmen(fix: Fix): Boolean {
-        if ((fix.genauigkeitM ?: 0.0) > maxGenauigkeitM) return false
+    fun aufnehmen(fix: Fix): Boolean = aufnehmen(fix, immer = false)
+
+    private fun aufnehmen(fix: Fix, immer: Boolean): Boolean {
+        if (pausiert || (fix.genauigkeitM ?: 0.0) > maxGenauigkeitM) return false
         val letzter = _punkte.lastOrNull()
-        if (letzter != null) {
+        if (letzter != null && !nachPause) {
             val d = Geo.abstandM(letzter.lat, letzter.lon, fix.lat, fix.lon)
-            if (d < minAbstandM && fix.zeitMs - letzter.zeitMs < maxPauseMs) return false
+            if (!immer && d < minAbstandM && fix.zeitMs - letzter.zeitMs < maxPauseMs) return false
             distanzM += d
         }
-        _punkte += TrackPunkt(fix.lat, fix.lon, fix.ele, fix.zeitMs)
+        _punkte += TrackPunkt(fix.lat, fix.lon, fix.ele, fix.zeitMs, nachPause)
+        nachPause = false
         return true
     }
 
-    val aufstiegM: Double get() = Geo.hoehenmeter(_punkte.map { it.ele }).first
-    val abstiegM: Double get() = Geo.hoehenmeter(_punkte.map { it.ele }).second
-    val dauerMs: Long get() = if (_punkte.size < 2) 0L else _punkte.last().zeitMs - _punkte.first().zeitMs
+    val aufstiegM: Double get() = abschnitte(_punkte).sumOf { a -> Geo.hoehenmeter(a.map { it.ele }).first }
+    val abstiegM: Double get() = abschnitte(_punkte).sumOf { a -> Geo.hoehenmeter(a.map { it.ele }).second }
+
+    /** Dauer ohne die Zeit, in der die Aufzeichnung angehalten war. */
+    val dauerMs: Long get() = dauerMs(_punkte)
 
     /** Bewegungszeit: Abschnitte mit mindestens 0,3 m/s zählen, Rasten nicht. */
     val bewegungMs: Long get() = bewegungMs(_punkte)
@@ -268,13 +294,25 @@ class TrackAufzeichnung(
     fun alsGpx(name: String): String = GpxSchreiber.schreiben(name, _punkte)
 
     companion object {
+        /** Die Punkte, getrennt an den Pausen. */
+        fun abschnitte(punkte: List<TrackPunkt>): List<List<TrackPunkt>> {
+            val alle = ArrayList<ArrayList<TrackPunkt>>()
+            for (p in punkte) {
+                if (alle.isEmpty() || p.nachPause) alle += ArrayList<TrackPunkt>()
+                alle.last() += p
+            }
+            return alle
+        }
+
+        fun dauerMs(punkte: List<TrackPunkt>): Long = abschnitte(punkte).sumOf { it.last().zeitMs - it.first().zeitMs }
+
         /** Bewegungszeit einer Punktfolge (siehe oben). */
         fun bewegungMs(punkte: List<TrackPunkt>): Long {
             var summe = 0L
             for (i in 1 until punkte.size) {
                 val a = punkte[i - 1]; val b = punkte[i]
                 val dt = b.zeitMs - a.zeitMs
-                if (dt > 0 && Geo.abstandM(a.lat, a.lon, b.lat, b.lon) / (dt / 1000.0) >= 0.3) summe += dt
+                if (dt > 0 && !b.nachPause && Geo.abstandM(a.lat, a.lon, b.lat, b.lon) / (dt / 1000.0) >= 0.3) summe += dt
             }
             return summe
         }
@@ -304,7 +342,7 @@ data class TatsaechlicheZeit(val dauerMin: Int, val bewegungMin: Int? = null) {
         /** Aus einer Aufzeichnung; `null`, wenn sie keine Minute lang ist. */
         fun ausTrack(punkte: List<TrackPunkt>): TatsaechlicheZeit? {
             if (punkte.size < 2) return null
-            val dauer = ((punkte.last().zeitMs - punkte.first().zeitMs + 30_000) / 60_000).toInt()
+            val dauer = ((TrackAufzeichnung.dauerMs(punkte) + 30_000) / 60_000).toInt()
             if (dauer < 1) return null
             val bewegung = ((TrackAufzeichnung.bewegungMs(punkte) + 30_000) / 60_000).toInt()
             return TatsaechlicheZeit(dauer, bewegung.takeIf { it in 1 until dauer })
@@ -328,12 +366,13 @@ data class TatsaechlicheZeit(val dauerMin: Int, val bewegungMin: Int? = null) {
 object GpxSchreiber {
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-    /** GPX 1.1 mit einem Track; Zeit in UTC (ISO 8601), Höhe nur, wo vorhanden. */
+    /** GPX 1.1 mit einem Track (je Pause ein neuer Abschnitt); Zeit in UTC (ISO 8601), Höhe nur, wo vorhanden. */
     fun schreiben(name: String, punkte: List<TrackPunkt>): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         append("<gpx version=\"1.1\" creator=\"Family Manager\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
         append("  <trk>\n    <name>").append(esc(name)).append("</name>\n    <trkseg>\n")
-        for (p in punkte) {
+        punkte.forEachIndexed { i, p ->
+            if (i > 0 && p.nachPause) append("    </trkseg>\n    <trkseg>\n")
             append("      <trkpt lat=\"").append(String.format(java.util.Locale.US, "%.6f", p.lat)).append("\" lon=\"")
                 .append(String.format(java.util.Locale.US, "%.6f", p.lon)).append("\">")
             p.ele?.let { append("<ele>").append(String.format(java.util.Locale.US, "%.1f", it)).append("</ele>") }

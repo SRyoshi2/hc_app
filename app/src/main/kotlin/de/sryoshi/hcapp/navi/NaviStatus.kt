@@ -4,7 +4,6 @@ import android.content.Context
 import de.sryoshi.hcapp.core.Fix
 import de.sryoshi.hcapp.core.NavZustand
 import de.sryoshi.hcapp.core.Route
-import de.sryoshi.hcapp.core.TrackAufzeichnung
 import de.sryoshi.hcapp.core.TrackPunkt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +16,8 @@ class NaviAuftrag(val route: Route?, val planMinuten: Double?, val titel: String
 data class NaviSnapshot(
     val laeuft: Boolean = false,
     val aufzeichnen: Boolean = false,
+    /** Die Aufzeichnung ist angehalten. */
+    val pausiert: Boolean = false,
     val titel: String = "",
     val fix: Fix? = null,
     /** Bewegungsrichtung in Grad (vom GPS, nur in Bewegung). */
@@ -62,7 +63,7 @@ object NaviSpeicher {
     private fun datei(context: Context) = File(context.filesDir, "xplorer_track.csv")
 
     fun anhaengen(context: Context, p: TrackPunkt) {
-        runCatching { datei(context).appendText("${p.lat},${p.lon},${p.ele ?: ""},${p.zeitMs}\n") }
+        runCatching { datei(context).appendText("${p.lat},${p.lon},${p.ele ?: ""},${p.zeitMs},${if (p.nachPause) 1 else 0}\n") }
     }
 
     fun vorhanden(context: Context): Boolean = datei(context).let { it.exists() && it.length() > 0 }
@@ -78,14 +79,7 @@ object NaviSpeicher {
             if (t.size < 4) return@mapNotNull null
             val lat = t[0].toDoubleOrNull() ?: return@mapNotNull null
             val lon = t[1].toDoubleOrNull() ?: return@mapNotNull null
-            TrackPunkt(lat, lon, t[2].toDoubleOrNull(), t[3].toLongOrNull() ?: return@mapNotNull null)
+            TrackPunkt(lat, lon, t[2].toDoubleOrNull(), t[3].toLongOrNull() ?: return@mapNotNull null, t.getOrNull(4) == "1")
         }
     }.getOrDefault(emptyList())
-
-    /** Füllt eine Aufzeichnung aus den gesicherten Punkten (nur Zeitpunkte, die in der Reihenfolge liegen). */
-    fun wiederherstellen(context: Context): TrackAufzeichnung {
-        val a = TrackAufzeichnung(maxGenauigkeitM = Double.MAX_VALUE, minAbstandM = 0.0, maxPauseMs = 0L)
-        lesen(context).forEach { a.aufnehmen(Fix(it.lat, it.lon, it.ele, null, it.zeitMs)) }
-        return a
-    }
 }
