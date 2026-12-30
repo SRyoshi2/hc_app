@@ -63,6 +63,9 @@ data class Tour(
     @SerialName("routing_service") val routingService: String = "",
     @SerialName("max_points") val maxPoints: Int = 500,
 ) {
+    /** Die gemessene Zeit, wenn die Wanderung aufgezeichnet wurde (oder von Hand eingetragen ist). */
+    val tatsaechlich: TatsaechlicheZeit? get() = TatsaechlicheZeit.lesen(note)
+
     /** Die Linie als Punkte (ohne Einträge ohne Koordinate). */
     val linie: List<GeoPunkt>
         get() = line.mapNotNull { k -> if (k.size >= 2 && k[0] != null && k[1] != null) GeoPunkt(k[0]!!, k[1]!!, k.getOrNull(2)) else null }

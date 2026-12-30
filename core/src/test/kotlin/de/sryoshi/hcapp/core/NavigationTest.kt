@@ -142,6 +142,37 @@ class NavigationTest {
     }
 
     @Test
+    fun `Tatsaechliche Zeit steht in der Notiz und wird wieder gelesen`() {
+        val zeit = TatsaechlicheZeit(205, 170)
+        assertEquals("Tatsächliche Gehzeit: 3:25 Std (in Bewegung 2:50 Std)", zeit.zeile())
+        val notiz = TatsaechlicheZeit.setzen("Schöne Aussicht", zeit)
+        assertEquals(zeit, TatsaechlicheZeit.lesen(notiz))
+        assertEquals("Schöne Aussicht", TatsaechlicheZeit.ohne(notiz))
+        // Im Web gespeicherte Notizen haben andere Zeilenenden
+        assertEquals(zeit, TatsaechlicheZeit.lesen("Vorher\r\n" + zeit.zeile() + "\r\nNachher"))
+        // Ersetzen statt verdoppeln, entfernen
+        val neu = TatsaechlicheZeit.setzen(notiz, TatsaechlicheZeit(60))
+        assertEquals("Tatsächliche Gehzeit: 1:00 Std\nSchöne Aussicht", neu)
+        assertEquals("Schöne Aussicht", TatsaechlicheZeit.setzen(neu, null))
+        assertEquals(null, TatsaechlicheZeit.lesen("Gehzeit etwa 3:25 Std"))
+        assertEquals(205, TatsaechlicheZeit.minuten(" 3:25 "))
+        assertEquals(null, TatsaechlicheZeit.minuten("3:75"))
+        assertEquals(null, TatsaechlicheZeit.minuten("0:00"))
+        assertEquals(205, Tour(key = "a", title = "b", note = notiz).tatsaechlich?.dauerMin)
+    }
+
+    @Test
+    fun `Tatsaechliche Zeit aus der Aufzeichnung`() {
+        val t0 = 1_700_000_000_000L
+        // 10 Minuten gehen (je Minute ~111 m), dann 5 Minuten Rast
+        val punkte = (0..10).map { TrackPunkt(48.0 + it * 0.001, 9.0, null, t0 + it * 60_000L) } +
+            (11..15).map { TrackPunkt(48.010, 9.0, null, t0 + it * 60_000L) }
+        assertEquals(TatsaechlicheZeit(15, 10), TatsaechlicheZeit.ausTrack(punkte))
+        assertEquals(TatsaechlicheZeit(10), TatsaechlicheZeit.ausTrack(punkte.take(11)), "ohne Rast nur eine Zeit")
+        assertEquals(null, TatsaechlicheZeit.ausTrack(punkte.take(1)))
+    }
+
+    @Test
     fun `GPX wird gueltig geschrieben`() {
         val a = TrackAufzeichnung()
         a.aufnehmen(Fix(48.0, 9.0, 500.0, 5.0, 1_700_000_000_000L))

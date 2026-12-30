@@ -18,7 +18,11 @@ import de.sryoshi.hcapp.core.InvalidInstanceUrl
 import de.sryoshi.hcapp.core.ItemInput
 import de.sryoshi.hcapp.core.WeightEntry
 import de.sryoshi.hcapp.core.OfflinePlan
+import de.sryoshi.hcapp.core.GpxSchreiber
+import de.sryoshi.hcapp.core.TatsaechlicheZeit
 import de.sryoshi.hcapp.core.Tour
+import de.sryoshi.hcapp.core.TrackPunkt
+import de.sryoshi.hcapp.navi.NaviStatus
 import de.sryoshi.hcapp.core.TourPatch
 import de.sryoshi.hcapp.core.Task
 import de.sryoshi.hcapp.core.TaskPage
@@ -1399,11 +1403,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.XplorerTour(s.instance, s.me, tour.key, tour.title)
     }
 
-    /** Speichert den aufgezeichneten Weg als neue Wanderung und öffnet sie. */
-    fun saveRecording(s: Screen.XplorerNavi, name: String, gpx: String, status: String) = run(s.instance) {
+    /** Schon hochgeladene, aber noch nicht fertig benannte Aufzeichnung: Beginn des Tracks und Schlüssel der Wanderung. */
+    private var halbeAufzeichnung: Pair<Long, String>? = null
+
+    /**
+     * Speichert den aufgezeichneten Weg mit der tatsächlich gebrauchten [zeit] als neue Wanderung und öffnet sie. Erst wenn alles
+     * gespeichert ist, verschwindet die Aufzeichnung vom Handy; ohne Netz bleibt sie liegen. Ein zweiter Versuch lädt nicht doppelt hoch.
+     */
+    fun saveRecording(s: Screen.XplorerNavi, name: String, punkte: List<TrackPunkt>, status: String, tag: String, zeit: TatsaechlicheZeit?) = run(s.instance) {
         val api = client(s.instance)
-        val neu = api.importGpx(gpx, "$name.gpx")
-        val tour = api.updateTour(neu.key, TourPatch().title(name.ifBlank { neu.title }).status(status).date(java.time.LocalDate.now().toString()))
+        val beginn = punkte.first().zeitMs
+        val key = halbeAufzeichnung?.takeIf { it.first == beginn }?.second
+            ?: api.importGpx(GpxSchreiber.schreiben(name, punkte), "$name.gpx").key.also { halbeAufzeichnung = beginn to it }
+        val tour = api.updateTour(key, TourPatch().title(name).status(status).date(tag).note(TatsaechlicheZeit.setzen("", zeit)))
+        halbeAufzeichnung = null
+        if (!NaviStatus.zustand.value.laeuft) NaviStatus.verwerfen(getApplication<Application>())
         tourDetail = tour
         info = "Track als Wanderung gespeichert."
         screen = Screen.XplorerTour(s.instance, s.me, tour.key, tour.title)

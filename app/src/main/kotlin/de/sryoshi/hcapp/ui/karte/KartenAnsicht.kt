@@ -1,6 +1,10 @@
 package de.sryoshi.hcapp.ui.karte
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +41,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import de.sryoshi.hcapp.core.Fix
@@ -45,6 +53,11 @@ import de.sryoshi.hcapp.core.GeoPunkt
 import de.sryoshi.hcapp.core.Kachel
 import de.sryoshi.hcapp.core.RouteWegpunkt
 import de.sryoshi.hcapp.ui.theme.Hc
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -58,6 +71,60 @@ class KartenZustand(lat: Double = 51.0, lon: Double = 10.0, zoom: Double = 6.0) 
     var lon by mutableDoubleStateOf(lon)
     var zoom by mutableDoubleStateOf(zoom)
     internal var groesse by androidx.compose.runtime.mutableStateOf(IntSize.Zero)
+
+    private val bewegung = MutatorMutex()
+    private var animation: Job? = null
+    private var zielZoom: Double? = null
+
+    /** Hält eine laufende Bewegung an (sobald der Nutzer selbst eingreift). */
+    fun anhalten() { animation?.cancel() }
+
+    /** Ändert den Zoom auf [neu]; der Punkt unter ([fx], [fy]) in Pixeln bleibt stehen, dazu kommt die Verschiebung [pan]. */
+    internal fun zoomeUm(neu: Double, fx: Float, fy: Float, pan: Offset, dichte: Float, maxZoom: Int) {
+        val z1 = neu.coerceIn(2.0, (maxZoom + 2).toDouble())
+        val dx = fx - groesse.width / 2.0; val dy = fy - groesse.height / 2.0
+        val welt0 = 256.0 * dichte * 2.0.pow(zoom); val welt1 = 256.0 * dichte * 2.0.pow(z1)
+        val px = Kachel.x(lon, 0) + dx / welt0; val py = Kachel.y(lat, 0) + dy / welt0
+        zoom = z1
+        lon = Kachel.lon(px - (dx + pan.x) / welt1, 0)
+        lat = Kachel.lat(py - (dy + pan.y) / welt1, 0).coerceIn(-85.0, 85.0)
+    }
+
+    /** Zoomt weich um [stufen]; schnelles mehrfaches Tippen zählt zusammen. */
+    internal suspend fun zoomeWeich(stufen: Int, fx: Float, fy: Float, dichte: Float, maxZoom: Int) {
+        val ziel = ((zielZoom ?: zoom) + stufen).coerceIn(2.0, (maxZoom + 2).toDouble())
+        bewegen(ziel) { start, t -> zoomeUm(start.zoom + (ziel - start.zoom) * t, fx, fy, Offset.Zero, dichte, maxZoom) }
+    }
+
+    /** Fährt weich zu einer Stelle; ist sie weit weg, springt die Karte dorthin. */
+    suspend fun fahreZu(zielLat: Double, zielLon: Double, ziel: Double, dichte: Float) {
+        val welt = 256.0 * dichte * 2.0.pow(zoom)
+        val weg = hypot((Kachel.x(zielLon, 0) - Kachel.x(lon, 0)) * welt, (Kachel.y(zielLat, 0) - Kachel.y(lat, 0)) * welt)
+        if (weg > 2.0 * max(groesse.width, groesse.height)) {
+            anhalten()
+            lat = zielLat; lon = zielLon; zoom = ziel
+            return
+        }
+        bewegen(ziel) { s, t ->
+            zoom = s.zoom + (ziel - s.zoom) * t
+            lat = s.lat + (zielLat - s.lat) * t
+            lon = s.lon + (zielLon - s.lon) * t
+        }
+    }
+
+    private class Stand(val lat: Double, val lon: Double, val zoom: Double)
+
+    private suspend fun bewegen(ziel: Double, schritt: (Stand, Double) -> Unit) = bewegung.mutate {
+        val ich = currentCoroutineContext()[Job]
+        animation = ich
+        zielZoom = ziel
+        try {
+            val start = Stand(lat, lon, zoom)
+            animate(0f, 1f, animationSpec = tween(260, easing = FastOutSlowInEasing)) { t, _ -> schritt(start, t.toDouble()) }
+        } finally {
+            if (animation === ich) { animation = null; zielZoom = null }
+        }
+    }
 
     /** Zeigt den Ausschnitt, in den alle [punkte] passen (mit Rand). */
     fun zeige(punkte: List<GeoPunkt>, dichte: Float, maxZoom: Double = 17.0) {
@@ -103,7 +170,12 @@ fun KartenAnsicht(
     bearbeitung: List<GeoPunkt>? = null,
     auswahl: Int? = null,
     onTipp: ((GeoPunkt, Int?) -> Unit)? = null,
+    onStandort: (() -> Unit)? = null,
+    standortAktiv: Boolean = false,
 ) {
+    val scope = rememberCoroutineScope()
+    val maxZoomJetzt = androidx.compose.runtime.rememberUpdatedState(maxZoom)
+    val bewegtJetzt = androidx.compose.runtime.rememberUpdatedState(onBewegt)
     val dichte = LocalDensity.current.density
     val tippFn = androidx.compose.runtime.rememberUpdatedState(onTipp)
     val bearbeitungJetzt = androidx.compose.runtime.rememberUpdatedState(bearbeitung)
@@ -116,32 +188,17 @@ fun KartenAnsicht(
             Modifier.matchParentSize()
                 .pointerInput(Unit) {
                     detectTransformGestures { zentrum, pan, zoomFaktor, _ ->
-                        val z0 = zustand.zoom
-                        val zk0 = z0.roundToInt().coerceIn(2, maxZoom)
-                        val ts0 = 256f * dichte * 2.0.pow(z0 - zk0).toFloat()
-                        val cx0 = Kachel.x(zustand.lon, zk0); val cy0 = Kachel.y(zustand.lat, zk0)
-                        val bw = size.width / 2f; val bh = size.height / 2f
-                        // Geografischer Punkt unter den Fingern, damit er beim Zoomen stehen bleibt
-                        val pxT = cx0 + (zentrum.x - bw) / ts0; val pyT = cy0 + (zentrum.y - bh) / ts0
-                        val pLon = Kachel.lon(pxT, zk0); val pLat = Kachel.lat(pyT, zk0)
-                        val z1 = (z0 + ln(zoomFaktor.toDouble()) / ln(2.0)).coerceIn(2.0, (maxZoom + 2).toDouble())
-                        val zk1 = z1.roundToInt().coerceIn(2, maxZoom)
-                        val ts1 = 256f * dichte * 2.0.pow(z1 - zk1).toFloat()
-                        // Fingerpunkt bleibt unter dem Finger (nach Zoom und Wischen)
-                        val cx1 = Kachel.x(pLon, zk1) - (zentrum.x + pan.x - bw) / ts1
-                        val cy1 = Kachel.y(pLat, zk1) - (zentrum.y + pan.y - bh) / ts1
-                        zustand.zoom = z1
-                        zustand.lon = Kachel.lon(cx1, zk1)
-                        zustand.lat = Kachel.lat(cy1, zk1).coerceIn(-85.0, 85.0)
-                        if (pan != Offset.Zero) onBewegt()
+                        zustand.anhalten()
+                        zustand.zoomeUm(zustand.zoom + ln(zoomFaktor.toDouble()) / ln(2.0), zentrum.x, zentrum.y, pan, dichte, maxZoomJetzt.value)
+                        if (pan != Offset.Zero) bewegtJetzt.value()
                     }
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onDoubleTap = { zustand.zoom = min(zustand.zoom + 1.0, (maxZoom + 2).toDouble()) },
+                        onDoubleTap = { p -> scope.launch { zustand.zoomeWeich(1, p.x, p.y, dichte, maxZoomJetzt.value) } },
                         onTap = { pos ->
                             val f = tippFn.value ?: return@detectTapGestures
-                            val zk = zustand.zoom.roundToInt().coerceIn(2, maxZoom)
+                            val zk = zustand.zoom.roundToInt().coerceIn(2, maxZoomJetzt.value)
                             val ts = 256f * dichte * 2.0.pow(zustand.zoom - zk).toFloat()
                             val cx = Kachel.x(zustand.lon, zk); val cy = Kachel.y(zustand.lat, zk)
                             val px = cx + (pos.x - size.width / 2f) / ts; val py = cy + (pos.y - size.height / 2f) / ts
@@ -170,16 +227,32 @@ fun KartenAnsicht(
             val n = 1 shl zk
             val x0 = Kachel.ganz(cx - bw / ts); val x1 = Kachel.ganz(cx + bw / ts)
             val y0 = max(0, Kachel.ganz(cy - bh / ts)); val y1 = min(n - 1, Kachel.ganz(cy + bh / ts))
-            for (i in x0..x1) for (j in y0..y1) {
-                val ix = ((i % n) + n) % n
-                val links = (bw + (i - cx) * ts).toFloat(); val oben = (bh + (j - cy) * ts).toFloat()
-                lader.holen(quelle, zk, ix, j)?.let { drawKachel(it, links, oben, ts) }
-                if (wanderwege) lader.holen("wanderwege", min(zk, 18), ix, j)?.takeIf { zk <= 18 }?.let { drawKachel(it, links, oben, ts) }
+            // Von der Mitte nach außen, damit das Wichtigste zuerst lädt
+            val felder = buildList { for (i in x0..x1) for (j in y0..y1) add(i to j) }
+                .sortedBy { (i, j) -> (i + 0.5 - cx) * (i + 0.5 - cx) + (j + 0.5 - cy) * (j + 0.5 - cy) }
+            fun ix(i: Int) = ((i % n) + n) % n
+            fun links(i: Int) = (bw + (i - cx) * ts).toFloat()
+            fun oben(j: Int) = (bh + (j - cy) * ts).toFloat()
+            lader.neuesBild()
+            // Fehlt etwas, kommt zuerst eine grobe Kachel von zwei Stufen darüber: Eine deckt 16 feine ab, das Bild ist schnell gefüllt.
+            if (zk >= 4) {
+                felder.filter { (i, j) -> lader.ausSpeicher(quelle, zk, ix(i), j) == null }
+                    .map { (i, j) -> (ix(i) shr 2) to (j shr 2) }.distinct().forEach { (x, y) -> lader.holen(quelle, zk - 2, x, y) }
+            }
+            felder.forEach { (i, j) ->
+                val bild = lader.holen(quelle, zk, ix(i), j)
+                if (bild != null) drawKachel(bild, links(i), oben(j), ts)
+                else drawErsatz(lader, quelle, zk, ix(i), j, links(i), oben(j), ts, feinere = true)
+            }
+            if (wanderwege && zk <= 18) felder.forEach { (i, j) ->
+                val bild = lader.holen("wanderwege", zk, ix(i), j)
+                if (bild != null) drawKachel(bild, links(i), oben(j), ts)
+                else drawErsatz(lader, "wanderwege", zk, ix(i), j, links(i), oben(j), ts, feinere = false)
             }
 
             // Route
             if (route.size >= 2) {
-                val pfad = Path().apply { route.forEachIndexed { k, p -> if (k == 0) moveTo(sx(p.lon), sy(p.lat)) else lineTo(sx(p.lon), sy(p.lat)) } }
+                val pfad = linienPfad(route, dichte, ::sx, ::sy)
                 drawPath(pfad, rand, style = Stroke(9f * dichte / 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(pfad, linie, style = Stroke(5f * dichte / 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 val a = route.first(); val e = route.last()
@@ -200,7 +273,7 @@ fun KartenAnsicht(
             }
             // Aufgezeichneter Track
             if (track.size >= 2) {
-                val pfad = Path().apply { track.forEachIndexed { k, p -> if (k == 0) moveTo(sx(p.lon), sy(p.lat)) else lineTo(sx(p.lon), sy(p.lat)) } }
+                val pfad = linienPfad(track, dichte, ::sx, ::sy)
                 drawPath(pfad, Color(0xFFE65100), style = Stroke(4f * dichte / 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             // Markierung (z. B. Stelle im Höhenprofil)
@@ -223,8 +296,14 @@ fun KartenAnsicht(
 
         // Zoom-Knöpfe und Quellenangabe
         Column(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
-            ZoomKnopf(true) { zustand.zoom = min(zustand.zoom + 1.0, (maxZoom + 2).toDouble()) }
-            ZoomKnopf(false) { zustand.zoom = max(zustand.zoom - 1.0, 2.0) }
+            fun zoome(stufen: Int) {
+                scope.launch { zustand.zoomeWeich(stufen, zustand.groesse.width / 2f, zustand.groesse.height / 2f, dichte, maxZoom) }
+            }
+            KartenKnopf(Icons.Default.Add, "Hineinzoomen") { zoome(1) }
+            KartenKnopf(Icons.Default.Remove, "Herauszoomen") { zoome(-1) }
+            if (onStandort != null) {
+                KartenKnopf(Icons.Default.MyLocation, "Mein Standort", if (standortAktiv) Color(0xFF1976D2) else Color(0xFF333333), onStandort)
+            }
         }
         Text(
             if (quelle == "osm") "© OpenStreetMap-Mitwirkende" else "© OpenStreetMap-Mitwirkende, SRTM | Kartendarstellung: © OpenTopoMap (CC-BY-SA)",
@@ -236,10 +315,43 @@ fun KartenAnsicht(
 
 private fun DrawScope.drawKachel(bild: androidx.compose.ui.graphics.ImageBitmap, links: Float, oben: Float, groesse: Float) {
     drawImage(
-        bild, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = IntSize(bild.width, bild.height),
-        dstOffset = androidx.compose.ui.unit.IntOffset(links.roundToInt(), oben.roundToInt()),
+        bild, srcOffset = IntOffset.Zero, srcSize = IntSize(bild.width, bild.height),
+        dstOffset = IntOffset(links.roundToInt(), oben.roundToInt()),
         dstSize = IntSize(groesse.roundToInt() + 1, groesse.roundToInt() + 1),
     )
+}
+
+/**
+ * Zeichnet statt einer fehlenden Kachel, was schon da ist: den vergrößerten Ausschnitt einer gröberen Stufe und darüber (mit [feinere])
+ * verkleinerte Kacheln der nächsten Stufe. So bleibt die Karte beim Zoomen gefüllt und wird nur schärfer.
+ */
+private fun DrawScope.drawErsatz(lader: TileLader, quelle: String, z: Int, x: Int, y: Int, links: Float, oben: Float, groesse: Float, feinere: Boolean) {
+    for (d in 1..min(6, z)) {
+        val bild = lader.ausSpeicher(quelle, z - d, x shr d, y shr d) ?: continue
+        val teile = 1 shl d
+        val b = bild.width / teile; val h = bild.height / teile
+        if (b < 1 || h < 1) break
+        drawImage(
+            bild, srcOffset = IntOffset((x and (teile - 1)) * b, (y and (teile - 1)) * h), srcSize = IntSize(b, h),
+            dstOffset = IntOffset(links.roundToInt(), oben.roundToInt()), dstSize = IntSize(groesse.roundToInt() + 1, groesse.roundToInt() + 1),
+        )
+        break
+    }
+    if (feinere) for (dx in 0..1) for (dy in 0..1) {
+        lader.ausSpeicher(quelle, z + 1, x * 2 + dx, y * 2 + dy)?.let { drawKachel(it, links + dx * groesse / 2, oben + dy * groesse / 2, groesse / 2) }
+    }
+}
+
+/** Die Linie als Pfad; Punkte, die auf dem Bildschirm praktisch zusammenfallen, entfallen (lange Wege bleiben flüssig). */
+private fun linienPfad(punkte: List<GeoPunkt>, dichte: Float, sx: (Double) -> Float, sy: (Double) -> Float) = Path().apply {
+    var lx = 0f; var ly = 0f
+    punkte.forEachIndexed { k, p ->
+        val x = sx(p.lon); val y = sy(p.lat)
+        if (k == 0) moveTo(x, y)
+        else if (k == punkte.size - 1 || abs(x - lx) + abs(y - ly) >= 1.5f * dichte) lineTo(x, y)
+        else return@forEachIndexed
+        lx = x; ly = y
+    }
 }
 
 private fun DrawScope.zeigeRichtung(x: Float, y: Float, grad: Float, dichte: Float) {
@@ -252,9 +364,9 @@ private fun DrawScope.zeigeRichtung(x: Float, y: Float, grad: Float, dichte: Flo
 }
 
 @Composable
-private fun ZoomKnopf(plus: Boolean, onClick: () -> Unit) {
+private fun KartenKnopf(bild: ImageVector, text: String, farbe: Color = Color(0xFF333333), onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
         modifier = Modifier.padding(vertical = 3.dp).size(40.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape),
-    ) { Icon(if (plus) Icons.Default.Add else Icons.Default.Remove, if (plus) "Hineinzoomen" else "Herauszoomen", tint = Color(0xFF333333)) }
+    ) { Icon(bild, text, tint = farbe) }
 }

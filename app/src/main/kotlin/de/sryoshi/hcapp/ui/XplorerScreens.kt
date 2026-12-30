@@ -71,9 +71,9 @@ import de.sryoshi.hcapp.Screen
 import de.sryoshi.hcapp.core.Datum
 import de.sryoshi.hcapp.core.Geo
 import de.sryoshi.hcapp.core.GeoPunkt
-import de.sryoshi.hcapp.core.GpxSchreiber
 import de.sryoshi.hcapp.core.Route
 import de.sryoshi.hcapp.core.RouteWegpunkt
+import de.sryoshi.hcapp.core.TatsaechlicheZeit
 import de.sryoshi.hcapp.core.Tour
 import de.sryoshi.hcapp.core.TourDifficulty
 import de.sryoshi.hcapp.core.TourPatch
@@ -86,7 +86,9 @@ import de.sryoshi.hcapp.navi.NaviStatus
 import de.sryoshi.hcapp.ui.karte.KartenAnsicht
 import de.sryoshi.hcapp.ui.karte.KartenZustand
 import de.sryoshi.hcapp.ui.karte.TileLader
+import de.sryoshi.hcapp.ui.karte.rememberStandort
 import de.sryoshi.hcapp.ui.theme.Hc
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
@@ -97,7 +99,8 @@ private fun statsZeile(t: Tour) = listOfNotNull(
     t.stats.distanceM?.let { km(it) },
     t.stats.ascentM?.let { "↑ ${it.toInt()} m" },
     t.stats.descentM?.let { "↓ ${it.toInt()} m" },
-    t.stats.walkingTime.takeIf { it.isNotBlank() },
+    // Gemessen vor geschätzt: Die Gehzeit des Servers ist immer gerechnet.
+    t.tatsaechlich?.let { "${TatsaechlicheZeit.text(it.dauerMin)} Std gebraucht" } ?: t.stats.walkingTime.takeIf { it.isNotBlank() }?.let { "ca. $it" },
     t.difficulty.takeIf { it.isNotBlank() },
 ).joinToString(" · ")
 
@@ -181,6 +184,8 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     var quelle by remember { mutableStateOf("opentopo") }
     var wanderwege by remember { mutableStateOf(false) }
     var profilIndex by remember { mutableStateOf<Int?>(null) }
+    // Neue Planung (noch keine Strecke): gleich zur eigenen Position
+    val standort = rememberStandort(kartenZustand, sofort = t != null && t.points.isEmpty() && linie.isEmpty())
 
     var bearbeiten by remember { mutableStateOf(false) }
     // Wegpunkt-Editor
@@ -191,6 +196,14 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
     var verschieben by remember { mutableStateOf(false) }
     var einfuegen by remember { mutableStateOf(false) }
     var punktName by remember { mutableStateOf(false) }
+    // Eine neue Wanderung öffnet sich gleich mit dem Editor
+    var editorAngeboten by remember { mutableStateOf(false) }
+    LaunchedEffect(t) {
+        if (t != null && !editorAngeboten) {
+            editorAngeboten = true
+            if (t.canEdit && t.points.isEmpty()) editor = true
+        }
+    }
     fun merken() { verlauf.add(punkte.toList()); if (verlauf.size > 50) verlauf.removeAt(0) }
     var loeschen by remember { mutableStateOf(false) }
     var training by remember { mutableStateOf(false) }
@@ -207,7 +220,9 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             nachNeuenKacheln = neueKachel,
             bearbeitung = if (editor) punkte.map { GeoPunkt(it.latitude, it.longitude, it.elevation) } else null,
             auswahl = sel,
+            position = standort.fix, onStandort = { standort.zeigen() }, standortAktiv = standort.mitte, onBewegt = { standort.loslassen() },
             onTipp = if (!editor) null else { geo, treffer ->
+                standort.loslassen()
                 val i = sel
                 if (verschieben && i != null) {
                     merken(); punkte[i] = punkte[i].copy(latitude = geo.lat, longitude = geo.lon, elevation = null); verschieben = false
@@ -222,6 +237,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ErrorText(vm)
+            standort.hinweis?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (editor && t != null) {
                 HcKarte(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,7 +296,15 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
                         t.date?.let { Pille(Datum.anzeige(it), Hc.farben.card2, Hc.farben.muted) }
                         if (!t.isOwner) t.owner?.let { Pille("von ${it.displayName}", Hc.farben.card2, Hc.farben.muted) }
                     }
-                    if (t.note.isNotBlank()) Text(t.note, modifier = Modifier.padding(top = 4.dp))
+                    t.tatsaechlich?.let { z ->
+                        Text(
+                            "Gebraucht: ${TatsaechlicheZeit.text(z.dauerMin)} Std" + (z.bewegungMin?.let { ", davon ${TatsaechlicheZeit.text(it)} Std in Bewegung" } ?: "") +
+                                (t.stats.walkingTime.takeIf { it.isNotBlank() }?.let { " (geschätzt waren $it)" } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    val notiz = TatsaechlicheZeit.ohne(t.note)
+                    if (notiz.isNotBlank()) Text(notiz, modifier = Modifier.padding(top = 4.dp))
                 }
             }
 
@@ -311,7 +335,7 @@ fun XplorerTourScreen(vm: AppViewModel, s: Screen.XplorerTour) {
             Button(
                 onClick = { vm.show(Screen.XplorerNavi(s.instance, s.me, s.key, s.title)) }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth(),
             ) { Text("Wander-Navi starten") }
-            if (linie.size < 2) Text("Diese Wanderung hat noch keine Strecke. Zeichne sie im Web oder importiere eine GPX-Datei.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
+            if (linie.size < 2) Text("Diese Wanderung hat noch keine Strecke. Setze die Punkte auf der Karte oder importiere eine GPX-Datei.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
             OutlinedButton(onClick = { offline = true }, enabled = linie.size >= 2, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.offlineDateien.isEmpty()) "Karte für unterwegs laden (offline)" else "Offline-Karte aktualisieren (${vm.offlineDateien.size} gespeichert)")
             }
@@ -357,7 +381,11 @@ private fun TourDialog(t: Tour, onSave: (TourPatch) -> Unit, onCancel: () -> Uni
     var status by remember { mutableStateOf(t.status) }
     var schwierigkeit by remember { mutableStateOf(t.difficulty.ifBlank { null }) }
     var datum by remember { mutableStateOf(t.date) }
-    var notiz by remember { mutableStateOf(t.note) }
+    var notiz by remember { mutableStateOf(TatsaechlicheZeit.ohne(t.note)) }
+    val alteZeit = remember { t.tatsaechlich }
+    var zeit by remember { mutableStateOf(alteZeit?.let { TatsaechlicheZeit.text(it.dauerMin) }.orEmpty()) }
+    val zeitMin = TatsaechlicheZeit.minuten(zeit)
+    val zeitFalsch = zeit.isNotBlank() && zeitMin == null
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Wanderung bearbeiten") },
@@ -367,12 +395,18 @@ private fun TourDialog(t: Tour, onSave: (TourPatch) -> Unit, onCancel: () -> Uni
                 Wahl("Stand", TourStatus.alle, status) { it?.let { v -> status = v } }
                 Wahl("Schwierigkeit (SAC)", TourDifficulty.alle.map { it.first to it.first }, schwierigkeit) { schwierigkeit = it }
                 DatumFeld("Datum", datum, { datum = it }, Modifier.fillMaxWidth(), loeschbar = true)
+                OutlinedTextField(
+                    zeit, { zeit = it.take(6) }, label = { Text("Gebrauchte Zeit (Std:Min)") }, singleLine = true, isError = zeitFalsch,
+                    supportingText = { Text(if (zeitFalsch) "Zum Beispiel 3:25" else "Leer = es gilt die geschätzte Gehzeit") }, modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(notiz, { notiz = it }, label = { Text("Notiz") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            TextButton(enabled = titel.isNotBlank(), onClick = {
-                onSave(TourPatch().title(titel.trim()).status(status).difficulty(schwierigkeit.orEmpty()).date(datum).note(notiz))
+            TextButton(enabled = titel.isNotBlank() && !zeitFalsch, onClick = {
+                // Unverändert bleibt auch die gemessene Bewegungszeit erhalten
+                val neu = if (zeitMin == alteZeit?.dauerMin) alteZeit else zeitMin?.let { TatsaechlicheZeit(it) }
+                onSave(TourPatch().title(titel.trim()).status(status).difficulty(schwierigkeit.orEmpty()).date(datum).note(TatsaechlicheZeit.setzen(notiz, neu)))
             }) { Text("Speichern") }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Abbrechen") } },
@@ -381,8 +415,11 @@ private fun TourDialog(t: Tour, onSave: (TourPatch) -> Unit, onCancel: () -> Uni
 
 @Composable
 private fun TrainingDialog(t: Tour, onOk: (String, Int, String) -> Unit, onCancel: () -> Unit) {
-    var datum by remember { mutableStateOf<String?>(LocalDate.now().toString()) }
-    var minuten by remember { mutableStateOf((t.stats.walkingMinutes ?: 60.0).toInt().coerceIn(1, 1440).toString()) }
+    val gemessen = t.tatsaechlich
+    // Eine gemessene Zeit gehört zum Tag der Wanderung (in der Zukunft nimmt der Server nichts an)
+    val heute = LocalDate.now().toString()
+    var datum by remember { mutableStateOf<String?>(t.date?.takeIf { gemessen != null && it <= heute } ?: heute) }
+    var minuten by remember { mutableStateOf((gemessen?.dauerMin ?: (t.stats.walkingMinutes ?: 60.0).toInt()).coerceIn(1, 1440).toString()) }
     var intensitaet by remember { mutableStateOf("mittel") }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -531,6 +568,9 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
         if (!gezeigt && route != null && kartenZustand.groesse.width > 0) { kartenZustand.zeige(route.punkte, dichte); gezeigt = true }
     }
     var folgen by remember { mutableStateOf(true) }
+    // Vor dem Start zeigt die Karte schon die eigene Position; danach liefert sie der Dienst
+    val standort = rememberStandort(kartenZustand, sofort = s.key == null && !snap.laeuft)
+    LaunchedEffect(snap.laeuft) { if (snap.laeuft) standort.beenden() }
     var quelle by remember { mutableStateOf("opentopo") }
     var wanderwege by remember { mutableStateOf(false) }
     var bildschirmAn by remember { mutableStateOf(true) }
@@ -547,10 +587,7 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
     // Der Standort folgt, bis der Nutzer die Karte verschiebt
     LaunchedEffect(snap.fix) {
         val f = snap.fix
-        if (folgen && f != null) {
-            kartenZustand.lat = f.lat; kartenZustand.lon = f.lon
-            if (kartenZustand.zoom < 14.0) kartenZustand.zoom = 15.0
-        }
+        if (folgen && snap.laeuft && f != null) kartenZustand.fahreZu(f.lat, f.lon, if (kartenZustand.zoom < 14.0) 15.0 else kartenZustand.zoom, dichte)
     }
 
     fun starten() {
@@ -573,8 +610,8 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
         KartenAnsicht(
             kartenZustand, lader, quelle, Modifier.fillMaxSize(), wanderwege = wanderwege,
             route = route?.punkte.orEmpty(), wegpunkte = route?.wegpunkte.orEmpty(),
-            track = snap.track.map { GeoPunkt(it.lat, it.lon) }, position = snap.fix, kurs = snap.kurs,
-            onBewegt = { folgen = false }, nachNeuenKacheln = neueKachel,
+            track = snap.track.map { GeoPunkt(it.lat, it.lon) }, position = if (snap.laeuft) snap.fix else standort.fix ?: snap.fix, kurs = if (snap.laeuft) snap.kurs else null,
+            onBewegt = { folgen = false; standort.loslassen() }, nachNeuenKacheln = neueKachel,
         )
 
         // Kopf: Restweg, Warnung, Aufzeichnung
@@ -635,8 +672,8 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ErrorText(vm)
-            hinweisRecht?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (!snap.laeuft && snap.track.isEmpty() && wiederhergestellt == null && NaviSpeicher.vorhanden(context)) {
+            (hinweisRecht ?: standort.hinweis)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (!snap.laeuft && snap.track.isEmpty() && !speichern && !vm.busy && NaviSpeicher.vorhanden(context)) {
                 Text("Es gibt eine nicht gespeicherte Aufzeichnung.", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { wiederhergestellt = NaviSpeicher.lesen(context); speichern = true }) { Text("Speichern …") }
@@ -670,14 +707,19 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
                         Text(if (route != null) "Navigation starten" else "Aufzeichnung starten")
                     }
                 }
-                IconButton(onClick = { folgen = true; snap.fix?.let { kartenZustand.lat = it.lat; kartenZustand.lon = it.lon } }) {
+                IconButton(onClick = {
+                    folgen = true
+                    val f = snap.fix
+                    if (!snap.laeuft) standort.zeigen()
+                    else if (f != null) scope.launch { kartenZustand.fahreZu(f.lat, f.lon, kartenZustand.zoom, dichte) }
+                }) {
                     Icon(Icons.Default.MyLocation, "Auf meine Position", tint = if (folgen) Hc.farben.app else Hc.farben.muted)
                 }
             }
             if (!snap.laeuft && snap.track.size >= 2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { wiederhergestellt = null; speichern = true }, modifier = Modifier.weight(1f)) { Text("Track speichern …") }
-                    TextButton(onClick = { NaviStatus.verwerfen(context) }) { Text("Verwerfen") }
+                    OutlinedButton(onClick = { wiederhergestellt = null; speichern = true }, enabled = !vm.busy, modifier = Modifier.weight(1f)) { Text("Track speichern …") }
+                    TextButton(onClick = { NaviStatus.verwerfen(context) }, enabled = !vm.busy) { Text("Verwerfen") }
                 }
             }
             Text(
@@ -690,7 +732,12 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
 
     if (speichern) {
         val punkte = wiederhergestellt ?: snap.track
-        var name by remember { mutableStateOf("Wanderung " + Datum.anzeige(LocalDate.now().toString())) }
+        val zeit = remember(punkte) { TatsaechlicheZeit.ausTrack(punkte) }
+        // Der Tag der Aufzeichnung, nicht der des Speicherns
+        val tag = remember(punkte) {
+            (punkte.firstOrNull()?.let { java.time.Instant.ofEpochMilli(it.zeitMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() } ?: LocalDate.now()).toString()
+        }
+        var name by remember { mutableStateOf("Wanderung " + Datum.anzeige(tag)) }
         var status by remember { mutableStateOf("done") }
         AlertDialog(
             onDismissRequest = { speichern = false },
@@ -698,6 +745,9 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${punkte.size} Punkte werden als neue Wanderung in deiner Instanz gespeichert.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
+                    zeit?.let { z ->
+                        Text("Gebrauchte Zeit: ${TatsaechlicheZeit.text(z.dauerMin)} Std" + (z.bewegungMin?.let { ", davon ${TatsaechlicheZeit.text(it)} Std in Bewegung" } ?: ""))
+                    }
                     OutlinedTextField(name, { name = it.take(150) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Wahl("Stand", TourStatus.alle, status) { it?.let { v -> status = v } }
                 }
@@ -705,8 +755,7 @@ fun XplorerNaviScreen(vm: AppViewModel, s: Screen.XplorerNavi) {
             confirmButton = {
                 TextButton(enabled = name.isNotBlank() && punkte.size >= 2, onClick = {
                     speichern = false
-                    vm.saveRecording(s, name.trim(), GpxSchreiber.schreiben(name.trim(), punkte), status)
-                    NaviStatus.verwerfen(context)
+                    vm.saveRecording(s, name.trim(), punkte.toList(), status, tag, zeit)
                 }) { Text("Speichern") }
             },
             dismissButton = { TextButton(onClick = { speichern = false }) { Text("Abbrechen") } },

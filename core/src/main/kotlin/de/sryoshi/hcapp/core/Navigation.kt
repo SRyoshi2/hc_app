@@ -263,18 +263,66 @@ class TrackAufzeichnung(
     val dauerMs: Long get() = if (_punkte.size < 2) 0L else _punkte.last().zeitMs - _punkte.first().zeitMs
 
     /** Bewegungszeit: Abschnitte mit mindestens 0,3 m/s zählen, Rasten nicht. */
-    val bewegungMs: Long
-        get() {
+    val bewegungMs: Long get() = bewegungMs(_punkte)
+
+    fun alsGpx(name: String): String = GpxSchreiber.schreiben(name, _punkte)
+
+    companion object {
+        /** Bewegungszeit einer Punktfolge (siehe oben). */
+        fun bewegungMs(punkte: List<TrackPunkt>): Long {
             var summe = 0L
-            for (i in 1 until _punkte.size) {
-                val a = _punkte[i - 1]; val b = _punkte[i]
+            for (i in 1 until punkte.size) {
+                val a = punkte[i - 1]; val b = punkte[i]
                 val dt = b.zeitMs - a.zeitMs
                 if (dt > 0 && Geo.abstandM(a.lat, a.lon, b.lat, b.lon) / (dt / 1000.0) >= 0.3) summe += dt
             }
             return summe
         }
+    }
+}
 
-    fun alsGpx(name: String): String = GpxSchreiber.schreiben(name, _punkte)
+/**
+ * Die tatsächlich gebrauchte Zeit einer Wanderung in Minuten, [bewegungMin] ohne Rasten (falls bekannt).
+ *
+ * HomeCenter rechnet die Gehzeit einer Wanderung immer selbst aus Strecke und Höhenmetern und hat kein Feld für die gemessene Zeit.
+ * Sie steht deshalb als eigene, lesbare Zeile in der Notiz: im Web sichtbar, und die App erkennt sie wieder.
+ */
+data class TatsaechlicheZeit(val dauerMin: Int, val bewegungMin: Int? = null) {
+    fun zeile(): String = "$ANFANG ${text(dauerMin)} Std" + (bewegungMin?.let { " (in Bewegung ${text(it)} Std)" } ?: "")
+
+    companion object {
+        private const val ANFANG = "Tatsächliche Gehzeit:"
+        private val MUSTER = Regex("^$ANFANG (\\d{1,4}):([0-5]\\d) Std(?: \\(in Bewegung (\\d{1,4}):([0-5]\\d) Std\\))?[ \\t]*$", RegexOption.MULTILINE)
+        private val EINGABE = Regex("(\\d{1,4}):([0-5]\\d)")
+
+        /** `205` als „3:25“. */
+        fun text(minuten: Int): String = "${minuten / 60}:${(minuten % 60).toString().padStart(2, '0')}"
+
+        /** „3:25“ als Minuten; sonst `null`. */
+        fun minuten(text: String): Int? = EINGABE.matchEntire(text.trim())?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }?.takeIf { it > 0 }
+
+        /** Aus einer Aufzeichnung; `null`, wenn sie keine Minute lang ist. */
+        fun ausTrack(punkte: List<TrackPunkt>): TatsaechlicheZeit? {
+            if (punkte.size < 2) return null
+            val dauer = ((punkte.last().zeitMs - punkte.first().zeitMs + 30_000) / 60_000).toInt()
+            if (dauer < 1) return null
+            val bewegung = ((TrackAufzeichnung.bewegungMs(punkte) + 30_000) / 60_000).toInt()
+            return TatsaechlicheZeit(dauer, bewegung.takeIf { it in 1 until dauer })
+        }
+
+        fun lesen(notiz: String): TatsaechlicheZeit? {
+            val g = MUSTER.find(notiz)?.groupValues ?: return null
+            val dauer = g[1].toInt() * 60 + g[2].toInt()
+            if (dauer < 1) return null
+            return TatsaechlicheZeit(dauer, if (g[3].isEmpty()) null else g[3].toInt() * 60 + g[4].toInt())
+        }
+
+        /** Die Notiz ohne die Zeile mit der Zeit. */
+        fun ohne(notiz: String): String = MUSTER.replace(notiz, "").trim()
+
+        /** Die Notiz mit der [zeit] in der ersten Zeile (`null` entfernt sie). */
+        fun setzen(notiz: String, zeit: TatsaechlicheZeit?): String = listOfNotNull(zeit?.zeile(), ohne(notiz).ifBlank { null }).joinToString("\n")
+    }
 }
 
 object GpxSchreiber {

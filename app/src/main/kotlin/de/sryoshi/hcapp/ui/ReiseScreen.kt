@@ -44,6 +44,7 @@ import de.sryoshi.hcapp.core.*
 import de.sryoshi.hcapp.ui.karte.KartenAnsicht
 import de.sryoshi.hcapp.ui.karte.KartenZustand
 import de.sryoshi.hcapp.ui.karte.TileLader
+import de.sryoshi.hcapp.ui.karte.rememberStandort
 import de.sryoshi.hcapp.ui.theme.Hc
 
 private val TABS = listOf("Plan", "Heute", "Packen", "Ideen", "Budget", "Dokumente", "Tagebuch", "Karte", "Mehr")
@@ -616,7 +617,12 @@ private fun ReiseKarteTab(vm: AppViewModel, s: Screen.XplorerReise, r: Reise) {
     }
     var offline by remember { mutableStateOf(false) }
     if (punkte.isEmpty()) Text("Noch keine Stopps oder Unterkünfte mit Position. Beim Stopp „Ort suchen“ nutzen.", color = Hc.farben.muted)
-    KartenAnsicht(zustand, lader, "osm", Modifier.fillMaxWidth().height(380.dp), wegpunkte = punkte, nachNeuenKacheln = neueKachel)
+    val standort = rememberStandort(zustand)
+    KartenAnsicht(
+        zustand, lader, "osm", Modifier.fillMaxWidth().height(380.dp), wegpunkte = punkte, nachNeuenKacheln = neueKachel,
+        position = standort.fix, onStandort = { standort.zeigen() }, standortAktiv = standort.mitte, onBewegt = { standort.loslassen() },
+    )
+    standort.hinweis?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     Text("${punkte.size} Orte auf der Karte.", style = MaterialTheme.typography.bodySmall, color = Hc.farben.muted)
     OutlinedButton(onClick = { offline = true }, enabled = punkte.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
         Text(if (vm.offlineDateien.isEmpty()) "Karte für unterwegs laden (offline)" else "Offline-Karte aktualisieren (${vm.offlineDateien.size} gespeichert)")
